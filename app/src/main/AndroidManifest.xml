@@ -23,6 +23,10 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <permission
+        android:name="com.elena.explorer.permission.PEERS"
+        android:protectionLevel="signature" />
+
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -72,6 +76,12 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <provider
+            android:name=".PeersProvider"
+            android:authorities="com.elena.explorer.peers"
+            android:exported="true"
+            android:readPermission="com.elena.explorer.permission.PEERS" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
