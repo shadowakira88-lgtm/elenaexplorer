@@ -84,7 +84,7 @@ class PaneState(initial: FileSource) {
     private var gen = 0
     private var job: Job? = null
 
-    fun setSource(s: FileSource) {
+    fun switchTo(s: FileSource) {
         source = s
         path = null
         entries = emptyList()
@@ -535,7 +535,7 @@ fun PaneView(
                         text = { Text("This phone") },
                         onClick = {
                             srcMenu = false
-                            p.setSource(LocalSource)
+                            p.switchTo(LocalSource)
                         },
                     )
                     peers.forEach { pe ->
@@ -543,7 +543,7 @@ fun PaneView(
                             text = { Text(pe.name) },
                             onClick = {
                                 srcMenu = false
-                                p.setSource(RemoteSource(pe.id))
+                                p.switchTo(RemoteSource(pe.id))
                             },
                         )
                     }

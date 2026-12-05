@@ -186,7 +186,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         Text(addr ?: "not reachable right now", fontSize = 12.sp)
                     }
                     TextButton(onClick = {
-                        Panes.b.setSource(RemoteSource(p.id))
+                        Panes.b.switchTo(RemoteSource(p.id))
                         go(Screen.Explorer)
                     }) { Text("Browse") }
                     TextButton(onClick = { removing = p }) { Text("Remove") }
