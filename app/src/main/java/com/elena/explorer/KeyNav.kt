@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -164,7 +164,7 @@ fun Modifier.kpNav(onClick: () -> Unit, enabled: Boolean = true, shape: Shape = 
     val prim = MaterialTheme.colorScheme.primary
     return this
         .bringIntoViewRequester(bring)
-        .onGloballyPositioned { item.rect = it.boundsInRoot() }
+        .onGloballyPositioned { item.rect = Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
         .then(
             if (cur) Modifier.background(prim.copy(alpha = 0.30f), shape).border(3.dp, Color.White, shape) else Modifier,
         )
