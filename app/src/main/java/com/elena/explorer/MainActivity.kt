@@ -136,6 +136,6 @@ fun Root() {
             is Screen.Settings -> SettingsScreen(onBack = goHome)
             is Screen.MyCode -> MyCodeScreen(onBack = goHome)
             is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
-
+        }
     }
 }
