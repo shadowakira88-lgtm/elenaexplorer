@@ -71,6 +71,7 @@ object NavMap {
 @Composable
 fun NavWizard(onClose: () -> Unit) {
     var step by remember { mutableStateOf(0) }
+    var last by remember { mutableStateOf("") }
     val acts = NavAct.values()
     val act = acts.getOrNull(step)
     if (act == null) {
@@ -89,6 +90,7 @@ fun NavWizard(onClose: () -> Unit) {
                 if (act == NavAct.BACK) step++ else onClose()
             } else {
                 NavMap.set(act, code)
+                last = KeyMap.name(code)
                 step++
             }
         }
@@ -102,6 +104,7 @@ fun NavWizard(onClose: () -> Unit) {
                 Text("Press the key on your keypad for:", fontSize = 14.sp)
                 Text(act.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Text("Now: ${NavMap.name(act)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (last.isNotEmpty()) Text("Last key received: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (act == NavAct.BACK) {
                     Text("If your keypad's Back key already works, just press it (or tap Skip).", fontSize = 12.sp)
                 }

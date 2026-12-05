@@ -29,6 +29,12 @@ enum class Act(val label: String) {
 }
 
 object KeyMap {
+    /**
+     * Some keypads send their D-pad / sticks as motion axes, not as keys. The app turns each axis direction
+     * into a pseudo key code: AXIS_BASE + axis * 2 (+1 for the positive direction).
+     */
+    const val AXIS_BASE = 1000
+
     val enabled = MutableStateFlow(true)
     val map = MutableStateFlow<Map<Int, Act>>(emptyMap())
 
@@ -122,8 +128,15 @@ object KeyMap {
     fun keysFor(act: Act): List<String> =
         map.value.filterValues { it == act }.keys.map { name(it) }
 
-    fun name(code: Int): String =
-        KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").replace('_', ' ')
+    fun name(code: Int): String {
+        if (code >= AXIS_BASE) {
+            val axis = (code - AXIS_BASE) / 2
+            val pos = (code - AXIS_BASE) % 2 == 1
+            return "AXIS " + android.view.MotionEvent.axisToString(axis).removePrefix("AXIS_").replace('_', ' ') +
+                if (pos) " +" else " -"
+        }
+        return KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").replace('_', ' ')
+    }
 }
 
 /** Connects the activity's key events to the explorer screen. */

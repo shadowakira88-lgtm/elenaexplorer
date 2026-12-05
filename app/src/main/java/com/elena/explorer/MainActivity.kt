@@ -130,42 +130,125 @@ class MainActivity : ComponentActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var axisKey = 0
     private var lastDpadAt = 0L
+    private val axisPrev = FloatArray(64) { Float.NaN }
     private val axisRepeater = object : Runnable {
         override fun run() {
-            if (axisKey != 0) {
-                navFromAxis(axisKey)
+            if (axisKey != 0 && repeatable(axisKey)) {
+                fireNav(axisKey)
                 uiHandler.postDelayed(this, 120)
             }
         }
     }
 
-    private fun navFromAxis(code: Int) {
-        if (android.os.SystemClock.uptimeMillis() - lastDpadAt < 400) return
-        if (!KeyBus.press(code)) UiNav.move(code)
+    private fun repeatable(code: Int): Boolean {
+        val na = NavMap.actionFor(code) ?: return true
+        return na != NavAct.BACK && na != NavAct.MENU && na != NavAct.CONFIRM
+    }
+
+    private fun sendClick() {
+        val t = android.os.SystemClock.uptimeMillis()
+        super.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+        super.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+    }
+
+    /** A direction / button that came as a motion axis (no key-down / key-up): act at once. */
+    private fun fireNav(code: Int) {
+        if (code < KeyMap.AXIS_BASE && android.os.SystemClock.uptimeMillis() - lastDpadAt < 400) return
+        val na = NavMap.actionFor(code)
+        var c = code
+        if (na != null) {
+            when (na) {
+                NavAct.BACK -> {
+                    onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                NavAct.MENU -> {
+                    KeyBus.emit(Act.MENU)
+                    return
+                }
+                else -> c = na.target
+            }
+        }
+        if (KeyBus.press(c)) return
+        when (c) {
+            KeyEvent.KEYCODE_DPAD_CENTER -> sendClick()
+            in 19..22 -> UiNav.move(c)
+        }
+    }
+
+    /** Which axis direction the user taught the app (Navigation keys / Keypad mapping) is held right now. */
+    private fun taughtAxisCode(ev: MotionEvent): Int {
+        val codes = HashSet<Int>()
+        for (a in NavAct.values()) {
+            val c = Prefs.navKey(a.name)
+            if (c >= KeyMap.AXIS_BASE) codes += c
+        }
+        for (c in KeyMap.map.value.keys) if (c >= KeyMap.AXIS_BASE) codes += c
+        var bestV = 0f
+        var best = 0
+        for (c in codes) {
+            val axis = (c - KeyMap.AXIS_BASE) / 2
+            val sign = if ((c - KeyMap.AXIS_BASE) % 2 == 1) 1f else -1f
+            val v = ev.getAxisValue(axis) * sign
+            if (v >= 0.6f && v > bestV) {
+                bestV = v
+                best = c
+            }
+        }
+        return best
+    }
+
+    /** While a setup dialog waits for a key: the axis that just moved to a pressed position, as a pseudo key code. */
+    private fun capturedAxisCode(ev: MotionEvent): Int {
+        val dev = ev.device ?: return 0
+        var best = 0
+        var bestMag = 0f
+        for (r in dev.motionRanges) {
+            val ax = r.axis
+            if (ax !in 0..63) continue
+            val v = ev.getAxisValue(ax)
+            var p = axisPrev[ax]
+            if (p.isNaN()) p = if (ax == 0 || ax == 1 || ax == 15 || ax == 16) 0f else v
+            axisPrev[ax] = v
+            if (Math.abs(v) >= 0.6f && Math.abs(v - p) >= 0.5f && Math.abs(v) > bestMag) {
+                bestMag = Math.abs(v)
+                best = KeyMap.AXIS_BASE + ax * 2 + (if (v > 0) 1 else 0)
+            }
+        }
+        return best
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        if ((ev.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && ev.action == MotionEvent.ACTION_MOVE) {
-            var dx = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
-            var dy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
-            if (dx == 0f && dy == 0f) {
-                dx = ev.getAxisValue(MotionEvent.AXIS_X)
-                dy = ev.getAxisValue(MotionEvent.AXIS_Y)
+        if ((ev.source and InputDevice.SOURCE_CLASS_JOYSTICK) != 0 && ev.action == MotionEvent.ACTION_MOVE) {
+            val cap = KeyBus.capture
+            if (cap != null) {
+                val code = capturedAxisCode(ev)
+                if (code != 0) cap(code)
+                return true
             }
-            val code = when {
-                Math.abs(dy) >= Math.abs(dx) && dy < -0.6f -> KeyEvent.KEYCODE_DPAD_UP
-                Math.abs(dy) >= Math.abs(dx) && dy > 0.6f -> KeyEvent.KEYCODE_DPAD_DOWN
-                dx < -0.6f -> KeyEvent.KEYCODE_DPAD_LEFT
-                dx > 0.6f -> KeyEvent.KEYCODE_DPAD_RIGHT
-                else -> 0
+            var code = taughtAxisCode(ev)
+            if (code == 0) {
+                var dx = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
+                var dy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
+                if (dx == 0f && dy == 0f) {
+                    dx = ev.getAxisValue(MotionEvent.AXIS_X)
+                    dy = ev.getAxisValue(MotionEvent.AXIS_Y)
+                }
+                code = when {
+                    Math.abs(dy) >= Math.abs(dx) && dy < -0.6f -> KeyEvent.KEYCODE_DPAD_UP
+                    Math.abs(dy) >= Math.abs(dx) && dy > 0.6f -> KeyEvent.KEYCODE_DPAD_DOWN
+                    dx < -0.6f -> KeyEvent.KEYCODE_DPAD_LEFT
+                    dx > 0.6f -> KeyEvent.KEYCODE_DPAD_RIGHT
+                    else -> 0
+                }
             }
             if (code != axisKey) {
                 axisKey = code
                 uiHandler.removeCallbacks(axisRepeater)
                 if (code != 0) {
                     KeyBus.used.value = true
-                    navFromAxis(code)
-                    uiHandler.postDelayed(axisRepeater, 350)
+                    fireNav(code)
+                    if (repeatable(code)) uiHandler.postDelayed(axisRepeater, 350)
                 }
             }
             return true
