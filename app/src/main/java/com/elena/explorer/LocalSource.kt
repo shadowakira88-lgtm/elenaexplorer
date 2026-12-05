@@ -171,6 +171,8 @@ object LocalSource : FileSource {
         }
     }
 
+    override fun thumb(path: String): ByteArray? = Thumbs.make(jail(path))
+
     override fun openRead(path: String): InputStream {
         val f = jail(path)
         if (!f.isFile) throw SourceException("Not a file", 404)

@@ -57,8 +57,9 @@ fun VrFrame(content: @Composable () -> Unit) {
         val shift = with(outer) { cfg.eye.dp.toPx() }
         val offY = with(outer) { cfg.y.dp.toPx() }
         val top = ((hPx - panelH) / 2f + offY).roundToInt()
-        val rightX = (wPx * 0.75f - shift - panelW / 2f).roundToInt()
-        val leftX = (wPx * 0.25f + shift - panelW / 2f).roundToInt()
+        val offX = with(outer) { cfg.x.dp.toPx() }
+        val rightX = (wPx * 0.75f - shift + offX - panelW / 2f).roundToInt()
+        val leftX = (wPx * 0.25f + shift + offX - panelW / 2f).roundToInt()
         val wDp = with(outer) { panelW.toDp() }
         val hDp = with(outer) { panelH.toDp() }
         // Lay the app out as a normal ~360dp wide phone screen, then shrink it to the view (times zoom).
@@ -128,8 +129,9 @@ fun VrSettingsCard() {
         Stepper("View size", "${c.size}% of screen height", { Prefs.setVr(c.copy(size = step(c.size, -5, 40, 100))) }, { Prefs.setVr(c.copy(size = step(c.size, 5, 40, 100))) })
         Stepper("View width", "${c.width}% (56 = normal phone shape)", { Prefs.setVr(c.copy(width = step(c.width, -4, 40, 80))) }, { Prefs.setVr(c.copy(width = step(c.width, 4, 40, 80))) })
         Stepper("Content zoom", "${c.zoom}%", { Prefs.setVr(c.copy(zoom = step(c.zoom, -10, 50, 200))) }, { Prefs.setVr(c.copy(zoom = step(c.zoom, 10, 50, 200))) })
-        Stepper("Eye distance", "${c.eye} (+ = views closer to the middle)", { Prefs.setVr(c.copy(eye = step(c.eye, -4, -120, 120))) }, { Prefs.setVr(c.copy(eye = step(c.eye, 4, -120, 120))) })
-        Stepper("Up / down position", "${c.y} (+ = lower)", { Prefs.setVr(c.copy(y = step(c.y, -4, -120, 120))) }, { Prefs.setVr(c.copy(y = step(c.y, 4, -120, 120))) })
+        Stepper("Eye distance", "${c.eye} (+ = views closer to the middle)", { Prefs.setVr(c.copy(eye = step(c.eye, -1, -120, 120))) }, { Prefs.setVr(c.copy(eye = step(c.eye, 1, -120, 120))) })
+        Stepper("Left / right position", "${c.x} (+ = right)", { Prefs.setVr(c.copy(x = step(c.x, -1, -200, 200))) }, { Prefs.setVr(c.copy(x = step(c.x, 1, -200, 200))) })
+        Stepper("Up / down position", "${c.y} (+ = lower)", { Prefs.setVr(c.copy(y = step(c.y, -1, -120, 120))) }, { Prefs.setVr(c.copy(y = step(c.y, 1, -120, 120))) })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Frame around each view", fontSize = 15.sp) }
             Switch(checked = c.border, onCheckedChange = { Prefs.setVr(c.copy(border = it)) })

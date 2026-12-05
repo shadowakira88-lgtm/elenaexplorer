@@ -217,6 +217,10 @@ class FileServer(private val port: Int) {
                     sendJson(out, 200, entryJson(e))
                 }
                 "/api/get" -> sendFile(req, out)
+                "/api/thumb" -> {
+                    val t = LocalSource.thumb(need(req, "path")) ?: throw SourceException("No preview", 404)
+                    send(out, 200, "image/jpeg", t)
+                }
                 "/api/put" -> {
                     if (req.method != "PUT") throw SourceException("Use PUT", 405)
                     writable()

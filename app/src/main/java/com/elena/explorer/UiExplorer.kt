@@ -41,6 +41,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -766,6 +769,7 @@ fun PaneView(
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     itemsIndexed(sorted, key = { _, e -> e.path }) { idx, e ->
                         FileRow(
+                            src = p.source,
                             e = e,
                             cursor = showCursor && idx == p.cursor,
                             selected = e.path in p.selected,
@@ -809,7 +813,7 @@ private fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileRow(e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+fun FileRow(src: FileSource, e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent
     Row(
         Modifier.fillMaxWidth()
@@ -824,7 +828,25 @@ fun FileRow(e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, o
             Checkbox(checked = selected, onCheckedChange = null)
             Spacer(Modifier.width(8.dp))
         }
-        Text(iconFor(e), fontSize = 22.sp)
+        val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, src.id, e.path, e.mtime) {
+            value = Thumbs.load(src, e)
+        }
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            val tb = thumb
+            if (tb != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = tb,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)),
+                )
+                if (Thumbs.kindOf(e.name) == 2) {
+                    Text("▶", fontSize = 14.sp, color = Color.White, modifier = Modifier.background(Color(0x99000000), RoundedCornerShape(10.dp)).padding(horizontal = 5.dp))
+                }
+            } else {
+                Text(iconFor(e), fontSize = 26.sp)
+            }
+        }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)

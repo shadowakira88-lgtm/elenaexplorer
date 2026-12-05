@@ -24,6 +24,8 @@ data class VrCfg(
     /** dp; moves both views up (negative) or down (positive). */
     val y: Int = 0,
     val border: Boolean = true,
+    /** dp; moves both views left (negative) or right (positive). */
+    val x: Int = 0,
 )
 
 object Prefs {
@@ -35,7 +37,7 @@ object Prefs {
         sp.edit()
             .putBoolean("vr_on", c.on).putInt("vr_size", c.size).putInt("vr_width", c.width)
             .putInt("vr_zoom", c.zoom).putInt("vr_eye", c.eye).putInt("vr_y", c.y)
-            .putBoolean("vr_border", c.border).apply()
+            .putBoolean("vr_border", c.border).putInt("vr_x", c.x).apply()
         vr.value = c
     }
 
@@ -44,7 +46,7 @@ object Prefs {
         return VrCfg(
             sp.getBoolean("vr_on", d.on), sp.getInt("vr_size", d.size), sp.getInt("vr_width", d.width),
             sp.getInt("vr_zoom", d.zoom), sp.getInt("vr_eye", d.eye), sp.getInt("vr_y", d.y),
-            sp.getBoolean("vr_border", d.border),
+            sp.getBoolean("vr_border", d.border), sp.getInt("vr_x", d.x),
         )
     }
 

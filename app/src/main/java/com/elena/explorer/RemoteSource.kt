@@ -115,6 +115,14 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "copy", listOf("path" to from, "to" to to)).close()
     }
 
+    override fun thumb(path: String): ByteArray? {
+        return try {
+            exec("GET", "thumb", listOf("path" to path)).use { it.body?.bytes() }
+        } catch (e: SourceException) {
+            null
+        }
+    }
+
     override fun openRead(path: String): InputStream {
         val r = exec("GET", "get", listOf("path" to path))
         val b = r.body ?: run {

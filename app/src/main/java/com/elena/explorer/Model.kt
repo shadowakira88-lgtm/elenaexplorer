@@ -36,5 +36,8 @@ interface FileSource {
     fun rename(from: String, to: String)
     fun copyWithin(from: String, to: String)
     fun openRead(path: String): InputStream
+
+    /** Small JPEG preview of an image or video, or null. */
+    fun thumb(path: String): ByteArray? = null
     fun write(path: String, size: Long, mtime: Long, input: InputStream)
 }
