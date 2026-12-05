@@ -16,6 +16,7 @@ class App : Application() {
         instance = this
         Prefs.init(this)
         Nsd.init(this)
+        KeyMap.load()
         Thread { try { Tls.init(this) } catch (e: Exception) { } }.start()
     }
 }

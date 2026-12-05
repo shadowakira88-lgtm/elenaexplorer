@@ -21,7 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +84,7 @@ class PaneState(initial: FileSource) {
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var selected by mutableStateOf<Set<String>>(emptySet())
+    var cursor by mutableStateOf(0)
     private var gen = 0
     private var job: Job? = null
 
@@ -113,10 +117,13 @@ class PaneState(initial: FileSource) {
                 if (t == null) {
                     path = null
                     entries = emptyList()
+                    cursor = 0
                 } else {
                     val l = withContext(Dispatchers.IO) { s.list(t) }
                     if (my != gen) return@launch
+                    if (path != t) cursor = 0
                     entries = l
+                    cursor = cursor.coerceIn(0, maxOf(0, l.size - 1))
                     path = t
                 }
             } catch (e: CancellationException) {
@@ -283,6 +290,69 @@ fun ExplorerScreen(onBack: () -> Unit) {
             b.refresh()
         }
     }
+
+    fun runAct(act: Act) {
+        val pane = if (active == 0) a else b
+        val other = if (active == 0) b else a
+        val list = if (pane.path == null) emptyList() else sortEntries(pane.entries, sortBy)
+        val cur = list.getOrNull(pane.cursor)
+        val sel = pane.entries.filter { it.path in pane.selected }
+        val targets = if (sel.isNotEmpty()) sel else listOfNotNull(cur)
+        when (act) {
+            Act.CURSOR_UP -> pane.cursor = (pane.cursor - 1).coerceAtLeast(0)
+            Act.CURSOR_DOWN -> {
+                val n = if (pane.path == null) pane.roots.size else list.size
+                pane.cursor = (pane.cursor + 1).coerceAtMost(maxOf(0, n - 1))
+            }
+            Act.OPEN -> {
+                if (pane.path == null) {
+                    pane.roots.getOrNull(pane.cursor)?.let { pane.go(it.path) }
+                } else if (cur != null) {
+                    if (cur.dir) pane.go(cur.path) else dlg = Dlg.FileMenu(pane, cur)
+                }
+            }
+            Act.GO_UP -> if (pane.canGoUp()) pane.up()
+            Act.SELECT -> if (cur != null) {
+                pane.toggle(cur.path)
+                pane.cursor = (pane.cursor + 1).coerceAtMost(maxOf(0, list.size - 1))
+            }
+            Act.SELECT_ALL -> pane.selected = pane.entries.map { it.path }.toSet()
+            Act.SWITCH_PANE -> active = 1 - active
+            Act.TOGGLE_PANES -> dual = !dual
+            Act.COPY -> if (targets.isNotEmpty()) {
+                Clip.set(pane.source, targets, false)
+                pane.selected = emptySet()
+                toast("Copied ${targets.size} - open a folder and use Paste")
+            }
+            Act.CUT -> if (targets.isNotEmpty()) {
+                Clip.set(pane.source, targets, true)
+                pane.selected = emptySet()
+                toast("Cut ${targets.size} - open a folder and use Paste")
+            }
+            Act.PASTE -> {
+                val cs = Clip.src
+                if (cs != null && Clip.items.isNotEmpty()) startTransfer(cs, Clip.items, pane, Clip.move) { dlg = it }
+            }
+            Act.COPY_OTHER -> if (targets.isNotEmpty()) {
+                startTransfer(pane.source, targets, other, false) { dlg = it }
+                pane.selected = emptySet()
+            }
+            Act.MOVE_OTHER -> if (targets.isNotEmpty()) {
+                startTransfer(pane.source, targets, other, true) { dlg = it }
+                pane.selected = emptySet()
+            }
+            Act.RENAME -> if (cur != null) dlg = Dlg.Rename(pane, cur)
+            Act.DELETE -> if (targets.isNotEmpty()) dlg = Dlg.Delete(pane, targets)
+            Act.NEW_FOLDER -> if (pane.path != null) dlg = Dlg.NewFolder(pane)
+            Act.REFRESH -> pane.refresh()
+        }
+    }
+    DisposableEffect(Unit) {
+        KeyBus.explorerActive = true
+        onDispose { KeyBus.explorerActive = false }
+    }
+    SideEffect { KeyBus.blocked = dlg != null || sortMenu }
+    LaunchedEffect(Unit) { KeyBus.events.collect { runAct(it) } }
 
     val activePane = if (active == 0) a else b
     BackHandler {
@@ -517,7 +587,20 @@ fun PaneView(
     modifier: Modifier,
 ) {
     val peers by Prefs.peers.collectAsState()
+    val keyUsed by KeyBus.used.collectAsState()
+    val listState = rememberLazyListState()
     val sorted = remember(p.entries, sortBy) { sortEntries(p.entries, sortBy) }
+    val showCursor = isActive && keyUsed
+    LaunchedEffect(p.cursor, p.path, showCursor) {
+        val count = if (p.path == null) p.roots.size else sorted.size
+        if (showCursor && count > 0) {
+            val idx = p.cursor.coerceIn(0, count - 1)
+            val first = listState.firstVisibleItemIndex
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: first
+            if (idx < first) listState.animateScrollToItem(idx)
+            else if (idx > last) listState.animateScrollToItem(maxOf(0, idx - (last - first)))
+        }
+    }
     var srcMenu by remember { mutableStateOf(false) }
     val clipItems = Clip.items
     val clipSrc = Clip.src
@@ -608,10 +691,11 @@ fun PaneView(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (p.path == null) {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(p.roots, key = { it.path }) { r ->
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(p.roots, key = { _, r -> r.path }) { ri, r ->
                         Row(
                             Modifier.fillMaxWidth()
+                                .background(if (showCursor && ri == p.cursor) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
                                 .combinedClickableSafe { onActivate(); p.go(r.path) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -626,10 +710,11 @@ fun PaneView(
                     }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(sorted, key = { it.path }) { e ->
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(sorted, key = { _, e -> e.path }) { idx, e ->
                         FileRow(
                             e = e,
+                            cursor = showCursor && idx == p.cursor,
                             selected = e.path in p.selected,
                             selecting = p.selected.isNotEmpty(),
                             onClick = {
@@ -671,11 +756,12 @@ private fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileRow(e: FEntry, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+fun FileRow(e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent
     Row(
         Modifier.fillMaxWidth()
             .background(bg)
+            .then(if (cursor) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

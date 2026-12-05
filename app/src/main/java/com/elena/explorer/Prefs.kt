@@ -79,6 +79,18 @@ object Prefs {
             sp.edit().putString("ddns", v.trim()).apply()
         }
 
+    var keypadOn: Boolean
+        get() = sp.getBoolean("keypad", true)
+        set(v) {
+            sp.edit().putBoolean("keypad", v).apply()
+        }
+
+    var keymapJson: String?
+        get() = sp.getString("keymap", null)
+        set(v) {
+            sp.edit().putString("keymap", v).apply()
+        }
+
     fun setSharing(v: Boolean) {
         sp.edit().putBoolean("sharing", v).apply()
         sharing.value = v

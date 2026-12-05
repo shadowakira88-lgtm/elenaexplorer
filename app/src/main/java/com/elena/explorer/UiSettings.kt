@@ -1,6 +1,7 @@
 package com.elena.explorer
 
 import android.content.Context
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     var ro by remember { mutableStateOf(Prefs.readOnly) }
     var auto by remember { mutableStateOf(Prefs.autoStart) }
     var confirmToken by remember { mutableStateOf(false) }
+    val kmOn by KeyMap.enabled.collectAsState()
+    val kmap by KeyMap.map.collectAsState()
+    var assigning by remember { mutableStateOf<Act?>(null) }
 
     Column(
         Modifier
@@ -144,6 +150,31 @@ fun SettingsScreen(onBack: () -> Unit) {
             })
         }
 
+        Text("Keypad mapping", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Use keypad / gamepad keys", fontWeight = FontWeight.Bold)
+                Text("Control the file explorer with D-pad, gamepad buttons or a keyboard. A highlighted cursor shows where you are.", fontSize = 13.sp)
+            }
+            Switch(checked = kmOn, onCheckedChange = { KeyMap.setEnabled(it) })
+        }
+        Act.values().forEach { act ->
+            val keys = kmap.filterValues { it == act }.keys.map { KeyMap.name(it) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(act.label, fontSize = 15.sp)
+                    Text(
+                        if (keys.isEmpty()) "not set" else keys.joinToString(", "),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { assigning = act }) { Text("Add key") }
+                TextButton(onClick = { KeyMap.clear(act) }) { Text("Clear") }
+            }
+        }
+        OutlinedButton(onClick = { KeyMap.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Reset to default keys") }
+
         OutlinedButton(onClick = { Perm.requestBatteryExemption(ctx) }, modifier = Modifier.fillMaxWidth()) {
             Text("Keep running in background (battery)")
         }
@@ -157,6 +188,26 @@ fun SettingsScreen(onBack: () -> Unit) {
             "Tip: on Infinix / Xiaomi / Oppo also lock the app in Recents and allow Auto-start, otherwise the system may kill the sharing service.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    assigning?.let { act ->
+        DisposableEffect(act) {
+            KeyBus.capture = { code ->
+                if (code != KeyEvent.KEYCODE_BACK) {
+                    KeyMap.bind(act, code)
+                    toast("${KeyMap.name(code)} = ${act.label}")
+                }
+                assigning = null
+            }
+            onDispose { KeyBus.capture = null }
+        }
+        AlertDialog(
+            onDismissRequest = { assigning = null },
+            title = { Text(act.label) },
+            text = { Text("Press the key or button you want to use. Press Back to cancel.") },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { assigning = null }) { Text("Cancel") } },
         )
     }
 

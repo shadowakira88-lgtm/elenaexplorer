@@ -94,6 +94,16 @@ class MainActivity : ComponentActivity() {
         setContent { ElenaTheme { Root() } }
     }
 
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        val cap = KeyBus.capture
+        if (cap != null) {
+            if (e.action == android.view.KeyEvent.ACTION_DOWN && e.repeatCount == 0) cap(e.keyCode)
+            return true
+        }
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && KeyBus.handle(e.keyCode)) return true
+        return super.dispatchKeyEvent(e)
+    }
+
     override fun onStart() {
         super.onStart()
         Nsd.startDiscovery()
