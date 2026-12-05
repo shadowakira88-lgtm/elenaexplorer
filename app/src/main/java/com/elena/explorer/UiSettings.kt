@@ -1,0 +1,177 @@
+package com.elena.explorer
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private fun restartSharing(ctx: Context) {
+    if (!Prefs.sharing.value) return
+    appScope.launch {
+        Prefs.setSharing(false)
+        delay(3000)
+        Prefs.setSharing(true)
+        ExplorerService.start(ctx)
+    }
+}
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    BackHandler { onBack() }
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf(Prefs.deviceName) }
+    var port by remember { mutableStateOf(Prefs.port.toString()) }
+    var ddns by remember { mutableStateOf(Prefs.ddns) }
+    var upnp by remember { mutableStateOf(Prefs.upnp) }
+    var ro by remember { mutableStateOf(Prefs.readOnly) }
+    var auto by remember { mutableStateOf(Prefs.autoStart) }
+    var confirmToken by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row { TextButton(onClick = onBack) { Text("< Back") } }
+        Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+
+        OutlinedTextField(
+            value = name,
+            onValueChange = {
+                name = it
+                Prefs.deviceName = it
+            },
+            label = { Text("This phone's name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = port,
+                onValueChange = { v -> port = v.filter { it.isDigit() }.take(5) },
+                label = { Text("Port (1024-65535)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = {
+                val n = port.toIntOrNull()
+                if (n == null || n !in 1024..65535) {
+                    toast("Port must be between 1024 and 65535")
+                } else {
+                    Prefs.port = n
+                    toast("Port saved")
+                    restartSharing(ctx)
+                }
+            }) { Text("Apply") }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Automatic port forwarding (UPnP)", fontWeight = FontWeight.Bold)
+                Text("Asks your router to open the port so the other phone can reach this one from the internet.", fontSize = 13.sp)
+            }
+            Switch(checked = upnp, onCheckedChange = {
+                upnp = it
+                Prefs.upnp = it
+                ServerState.retryUpnp.set(true)
+            })
+        }
+
+        OutlinedTextField(
+            value = ddns,
+            onValueChange = {
+                ddns = it
+                Prefs.ddns = it
+            },
+            label = { Text("DDNS hostname (optional)") },
+            supportingText = { Text("e.g. myhome.duckdns.org - keeps working when your public IP changes") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Read-only mode", fontWeight = FontWeight.Bold)
+                Text("Other phones can browse and download but not change anything here.", fontSize = 13.sp)
+            }
+            Switch(checked = ro, onCheckedChange = {
+                ro = it
+                Prefs.readOnly = it
+            })
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Start sharing after reboot", fontWeight = FontWeight.Bold)
+                Text("If sharing was ON when the phone restarted.", fontSize = 13.sp)
+            }
+            Switch(checked = auto, onCheckedChange = {
+                auto = it
+                Prefs.autoStart = it
+            })
+        }
+
+        OutlinedButton(onClick = { Perm.requestBatteryExemption(ctx) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Keep running in background (battery)")
+        }
+        OutlinedButton(onClick = { Perm.requestAllFiles(ctx) }, modifier = Modifier.fillMaxWidth()) {
+            Text("File access permission")
+        }
+        OutlinedButton(onClick = { confirmToken = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Reset access key (unpair everyone)")
+        }
+        Text(
+            "Tip: on Infinix / Xiaomi / Oppo also lock the app in Recents and allow Auto-start, otherwise the system may kill the sharing service.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    if (confirmToken) {
+        AlertDialog(
+            onDismissRequest = { confirmToken = false },
+            title = { Text("Reset access key?") },
+            text = { Text("Every phone that was paired with this one will lose access until you show them a new code.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Prefs.regenerateToken()
+                    confirmToken = false
+                    toast("New access key created")
+                }) { Text("Reset") }
+            },
+            dismissButton = { TextButton(onClick = { confirmToken = false }) { Text("Cancel") } },
+        )
+    }
+}

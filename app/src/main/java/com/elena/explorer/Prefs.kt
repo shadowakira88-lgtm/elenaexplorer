@@ -1,0 +1,140 @@
+package com.elena.explorer
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import android.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.UUID
+
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    /** Whether the user wants this phone to be reachable by other phones. */
+    val sharing = MutableStateFlow(false)
+    val peers = MutableStateFlow<List<Peer>>(emptyList())
+
+    fun init(c: Context) {
+        sp = c.getSharedPreferences("elena_explorer", Context.MODE_PRIVATE)
+        sharing.value = sp.getBoolean("sharing", false)
+        peers.value = loadPeers()
+    }
+
+    val deviceId: String
+        get() = sp.getString("id", null) ?: UUID.randomUUID().toString().also {
+            sp.edit().putString("id", it).apply()
+        }
+
+    var deviceName: String
+        get() = sp.getString("name", null) ?: (Build.MODEL ?: "Android")
+        set(v) {
+            sp.edit().putString("name", v.trim().ifEmpty { "Android" }).apply()
+        }
+
+    val token: String
+        get() = sp.getString("token", null) ?: genToken().also {
+            sp.edit().putString("token", it).apply()
+        }
+
+    fun regenerateToken() {
+        sp.edit().putString("token", genToken()).apply()
+    }
+
+    private fun genToken(): String {
+        val b = ByteArray(32)
+        SecureRandom().nextBytes(b)
+        return Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    var port: Int
+        get() = sp.getInt("port", 8443)
+        set(v) {
+            sp.edit().putInt("port", v).apply()
+        }
+
+    var upnp: Boolean
+        get() = sp.getBoolean("upnp", true)
+        set(v) {
+            sp.edit().putBoolean("upnp", v).apply()
+        }
+
+    var readOnly: Boolean
+        get() = sp.getBoolean("ro", false)
+        set(v) {
+            sp.edit().putBoolean("ro", v).apply()
+        }
+
+    var autoStart: Boolean
+        get() = sp.getBoolean("autostart", true)
+        set(v) {
+            sp.edit().putBoolean("autostart", v).apply()
+        }
+
+    var ddns: String
+        get() = sp.getString("ddns", "") ?: ""
+        set(v) {
+            sp.edit().putString("ddns", v.trim()).apply()
+        }
+
+    fun setSharing(v: Boolean) {
+        sp.edit().putBoolean("sharing", v).apply()
+        sharing.value = v
+    }
+
+    // ---- peers ----
+
+    private fun loadPeers(): List<Peer> {
+        val s = sp.getString("peers", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(s)
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                val a = o.optJSONArray("a") ?: JSONArray()
+                Peer(
+                    o.getString("id"), o.getString("n"), o.getString("t"), o.getString("f"),
+                    (0 until a.length()).map { i -> a.getString(i) },
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistPeers(list: List<Peer>) {
+        val arr = JSONArray()
+        for (p in list) {
+            arr.put(
+                JSONObject().put("id", p.id).put("n", p.name).put("t", p.token).put("f", p.fp)
+                    .put("a", JSONArray(p.addrs)),
+            )
+        }
+        sp.edit().putString("peers", arr.toString()).apply()
+        peers.value = list
+    }
+
+    @Synchronized
+    fun savePeer(p: Peer) {
+        val l = peers.value.filter { it.id != p.id } + p
+        persistPeers(l)
+    }
+
+    @Synchronized
+    fun removePeer(id: String) {
+        persistPeers(peers.value.filter { it.id != id })
+    }
+
+    @Synchronized
+    fun updatePeerAddrs(id: String, addrs: List<String>) {
+        val cur = peers.value.firstOrNull { it.id == id } ?: return
+        if (cur.addrs == addrs) return
+        persistPeers(peers.value.map { if (it.id == id) it.copy(addrs = addrs) else it })
+    }
+
+    @Synchronized
+    fun renamePeer(id: String, name: String) {
+        persistPeers(peers.value.map { if (it.id == id) it.copy(name = name) else it })
+    }
+}

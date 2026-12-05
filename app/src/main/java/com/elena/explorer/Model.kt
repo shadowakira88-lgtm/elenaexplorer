@@ -1,0 +1,40 @@
+package com.elena.explorer
+
+import java.io.IOException
+import java.io.InputStream
+
+data class FEntry(
+    val name: String,
+    val path: String,
+    val dir: Boolean,
+    val size: Long,
+    val mtime: Long,
+)
+
+data class RootInfo(val path: String, val label: String, val total: Long, val free: Long)
+
+/** A paired device. [addrs] are "host:port" strings. */
+data class Peer(
+    val id: String,
+    val name: String,
+    val token: String,
+    val fp: String,
+    val addrs: List<String>,
+)
+
+class SourceException(msg: String, val status: Int = 500) : IOException(msg)
+
+/** A place files live: this phone, or another phone reached over the network. All calls block. */
+interface FileSource {
+    val id: String
+    val label: String
+    fun roots(): List<RootInfo>
+    fun list(path: String): List<FEntry>
+    fun stat(path: String): FEntry?
+    fun mkdir(path: String)
+    fun delete(path: String, recursive: Boolean)
+    fun rename(from: String, to: String)
+    fun copyWithin(from: String, to: String)
+    fun openRead(path: String): InputStream
+    fun write(path: String, size: Long, mtime: Long, input: InputStream)
+}

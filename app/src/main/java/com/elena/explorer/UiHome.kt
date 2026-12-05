@@ -1,0 +1,243 @@
+package com.elena.explorer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+            content()
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(go: (Screen) -> Unit) {
+    val ctx = LocalContext.current
+    val sharing by Prefs.sharing.collectAsState()
+    val running by ServerState.running.collectAsState()
+    val lan by ServerState.lanAddrs.collectAsState()
+    val upnp by ServerState.upnp.collectAsState()
+    val upnpOk by ServerState.upnpOk.collectAsState()
+    val ext by ServerState.routerExtIp.collectAsState()
+    val web by ServerState.webIp.collectAsState()
+    val cgnat by ServerState.cgnat.collectAsState()
+    val clients by ServerState.clients.collectAsState()
+    val err by ServerState.error.collectAsState()
+    val peers by Prefs.peers.collectAsState()
+    val tick by UiBus.resume.collectAsState()
+    val hasAll = remember(tick) { Perm.hasAllFiles() }
+    var showHelp by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Peer?>(null) }
+    var online by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    var pingTick by remember { mutableStateOf(0) }
+    val port = Prefs.port
+
+    LaunchedEffect(peers, tick, pingTick) {
+        val res = withContext(Dispatchers.IO) {
+            peers.map { p ->
+                async {
+                    val r: String? = try {
+                        Net.resolveBase(p, true)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    Pair(p.id, r)
+                }
+            }.awaitAll().toMap()
+        }
+        online = res
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Elena Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+
+        if (!hasAll) {
+            SectionCard("Permission needed") {
+                Text("Allow \"All files access\" so Elena Explorer can see and manage the files on this phone.")
+                Button(onClick = { Perm.requestAllFiles(ctx) }) { Text("Allow file access") }
+            }
+        }
+
+        SectionCard("Share this phone") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(Prefs.deviceName, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (running) "Sharing is ON - other paired phones can reach this one"
+                        else "Sharing is OFF",
+                        fontSize = 13.sp,
+                    )
+                }
+                Switch(
+                    checked = sharing,
+                    onCheckedChange = { on ->
+                        if (on && !hasAll) {
+                            toast("Allow file access first")
+                            Perm.requestAllFiles(ctx)
+                        } else {
+                            Prefs.setSharing(on)
+                            if (on) ExplorerService.start(ctx)
+                        }
+                    },
+                )
+            }
+            err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            if (running) {
+                Text("Same Wi-Fi:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                if (lan.isEmpty()) Text("No Wi-Fi address yet", fontSize = 13.sp)
+                lan.forEach { Text("$it:$port", fontSize = 14.sp) }
+                Text("From the internet:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                val pub = web ?: ext
+                Text(if (pub != null) "$pub:$port" else "(public address not known yet)", fontSize = 14.sp)
+                Text(
+                    upnp,
+                    fontSize = 13.sp,
+                    color = if (upnpOk) Color(0xFF7BE0A0) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (cgnat) {
+                    Text(
+                        "Your internet provider seems to share one public address between many customers (CGNAT). " +
+                            "Port forwarding cannot work from outside. Ask the provider for a public IP.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (clients > 0) Text("$clients connection(s) right now", fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { ServerState.retryUpnp.set(true); toast("Retrying...") }) { Text("Retry forwarding") }
+                    TextButton(onClick = { showHelp = true }) { Text("Manual help") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { go(Screen.MyCode) }) { Text("My pairing code") }
+            }
+        }
+
+        SectionCard("Paired devices") {
+            if (peers.isEmpty()) {
+                Text(
+                    "No device yet. Open \"My pairing code\" on the other phone, then tap Add device here and scan it.",
+                    fontSize = 14.sp,
+                )
+            }
+            peers.forEach { p ->
+                val addr = online[p.id]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, fontWeight = FontWeight.Bold)
+                        Text(addr ?: "not reachable right now", fontSize = 12.sp)
+                    }
+                    TextButton(onClick = {
+                        Panes.b.setSource(RemoteSource(p.id))
+                        go(Screen.Explorer)
+                    }) { Text("Browse") }
+                    TextButton(onClick = { removing = p }) { Text("Remove") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { go(Screen.AddDevice) }) { Text("Add device") }
+                OutlinedButton(onClick = { pingTick++ }) { Text("Refresh") }
+            }
+        }
+
+        Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
+        OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
+    }
+
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${p.name}?") },
+            text = { Text("You will need to scan its code again to reconnect.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Prefs.removePeer(p.id)
+                    removing = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (showHelp) {
+        AlertDialog(
+            onDismissRequest = { showHelp = false },
+            title = { Text("Manual port forwarding") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "If automatic forwarding fails, do this once in your router:\n\n" +
+                            "1. Open the router page (often 192.168.1.1 or 192.168.0.1) and log in.\n" +
+                            "2. Find Port Forwarding / Virtual Server / NAT.\n" +
+                            "3. Add a rule: protocol TCP, external port $port, internal IP ${lan.firstOrNull() ?: "(this phone's Wi-Fi IP)"}, internal port $port.\n" +
+                            "4. Save, then on the other phone (on mobile data) pair using this phone's public address ${web ?: ext ?: "(see whatismyip)"}:$port.\n\n" +
+                            "Tips:\n" +
+                            "- Give this phone a fixed IP in the router (DHCP reservation) so the rule keeps working.\n" +
+                            "- If your public IP changes, set a DDNS hostname in Settings.\n" +
+                            "- If the router's WAN IP is different from the public IP shown above, your provider uses CGNAT and no router setting can fix it.",
+                        fontSize = 14.sp,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHelp = false }) { Text("OK") } },
+        )
+    }
+}

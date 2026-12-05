@@ -1,0 +1,698 @@
+package com.elena.explorer
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class SortBy(val label: String) { NAME("Name"), DATE("Newest first"), SIZE("Largest first") }
+
+fun sortEntries(list: List<FEntry>, by: SortBy): List<FEntry> {
+    val cmp: Comparator<FEntry> = when (by) {
+        SortBy.NAME -> compareBy<FEntry>({ !it.dir }, { it.name.lowercase() })
+        SortBy.DATE -> compareBy<FEntry>({ !it.dir }, { -it.mtime })
+        SortBy.SIZE -> compareBy<FEntry>({ !it.dir }, { -it.size })
+    }
+    return list.sortedWith(cmp)
+}
+
+class PaneState(initial: FileSource) {
+    var source by mutableStateOf(initial)
+    var path by mutableStateOf<String?>(null)
+    var entries by mutableStateOf<List<FEntry>>(emptyList())
+    var roots by mutableStateOf<List<RootInfo>>(emptyList())
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var selected by mutableStateOf<Set<String>>(emptySet())
+    private var gen = 0
+    private var job: Job? = null
+
+    fun setSource(s: FileSource) {
+        source = s
+        path = null
+        entries = emptyList()
+        roots = emptyList()
+        go(null)
+    }
+
+    fun go(p: String?) {
+        gen++
+        val my = gen
+        job?.cancel()
+        selected = emptySet()
+        loading = true
+        error = null
+        val s = source
+        job = appScope.launch {
+            try {
+                var target: String? = p
+                if (target == null) {
+                    val r = withContext(Dispatchers.IO) { s.roots() }
+                    if (my != gen) return@launch
+                    roots = r
+                    if (r.size == 1) target = r[0].path
+                }
+                val t: String? = target
+                if (t == null) {
+                    path = null
+                    entries = emptyList()
+                } else {
+                    val l = withContext(Dispatchers.IO) { s.list(t) }
+                    if (my != gen) return@launch
+                    entries = l
+                    path = t
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (my == gen) error = e.message ?: e.toString()
+            } finally {
+                if (my == gen) loading = false
+            }
+        }
+    }
+
+    fun refresh() = go(path)
+
+    fun canGoUp(): Boolean {
+        val p = path ?: return false
+        return !(roots.size <= 1 && roots.any { it.path == p })
+    }
+
+    fun up() {
+        val p = path ?: return
+        if (roots.any { it.path == p }) {
+            if (roots.size > 1) go(null)
+        } else {
+            go(parentOf(p))
+        }
+    }
+
+    fun toggle(p: String) {
+        selected = if (p in selected) selected - p else selected + p
+    }
+}
+
+object Panes {
+    val a = PaneState(LocalSource)
+    val b = PaneState(LocalSource)
+}
+
+object Clip {
+    var src by mutableStateOf<FileSource?>(null)
+    var items by mutableStateOf<List<FEntry>>(emptyList())
+    var move by mutableStateOf(false)
+
+    fun set(s: FileSource, list: List<FEntry>, mv: Boolean) {
+        src = s
+        items = list
+        move = mv
+    }
+
+    fun clear() {
+        src = null
+        items = emptyList()
+    }
+}
+
+sealed class Dlg {
+    class Rename(val pane: PaneState, val e: FEntry) : Dlg()
+    class NewFolder(val pane: PaneState) : Dlg()
+    class Delete(val pane: PaneState, val list: List<FEntry>) : Dlg()
+    class Conflict(
+        val src: FileSource,
+        val list: List<FEntry>,
+        val dst: FileSource,
+        val dstDir: String,
+        val move: Boolean,
+    ) : Dlg()
+
+    class FileMenu(val pane: PaneState, val e: FEntry) : Dlg()
+    class Info(val src: FileSource, val e: FEntry) : Dlg()
+}
+
+private fun startTransfer(src: FileSource, list: List<FEntry>, dstPane: PaneState, move: Boolean, onDlg: (Dlg) -> Unit) {
+    val dstDir = dstPane.path
+    if (dstDir == null) {
+        toast("Open a folder in the destination first")
+        return
+    }
+    val dst = dstPane.source
+    appScope.launch {
+        val conflict = withContext(Dispatchers.IO) {
+            try {
+                list.any { e ->
+                    val t = joinPath(dstDir, e.name)
+                    (src.id == dst.id && t == e.path) || dst.stat(t) != null
+                }
+            } catch (x: Exception) {
+                false
+            }
+        }
+        if (conflict) {
+            onDlg(Dlg.Conflict(src, list, dst, dstDir, move))
+        } else {
+            Transfers.transfer(src, list, dst, dstDir, move, Policy.KEEP_BOTH)
+            if (move) Clip.clear()
+        }
+    }
+}
+
+fun openFile(ctx: Context, src: FileSource, e: FEntry) {
+    appScope.launch {
+        try {
+            val f: File = if (src.id == "local") {
+                File(e.path)
+            } else {
+                if (e.size > 300L * 1024 * 1024) {
+                    toast("File is big - copy it to this phone first")
+                    return@launch
+                }
+                toast("Downloading ${e.name}...")
+                withContext(Dispatchers.IO) {
+                    val dir = File(ctx.cacheDir, "open")
+                    dir.deleteRecursively()
+                    dir.mkdirs()
+                    val out = File(dir, e.name)
+                    src.openRead(e.path).use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } }
+                    out
+                }
+            }
+            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (ex: Exception) {
+            toast(ex.message ?: "Cannot open this file")
+        }
+    }
+}
+
+private fun iconFor(e: FEntry): String {
+    if (e.dir) return "📁"
+    return when (e.name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "🖼"
+        "mp4", "mkv", "avi", "mov", "webm", "3gp" -> "🎬"
+        "mp3", "m4a", "wav", "flac", "ogg", "aac" -> "🎵"
+        "zip", "rar", "7z", "tar", "gz" -> "🗜"
+        "apk" -> "📦"
+        else -> "📄"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExplorerScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val a = Panes.a
+    val b = Panes.b
+    var active by remember { mutableStateOf(0) }
+    var dual by remember { mutableStateOf(true) }
+    var sortBy by remember { mutableStateOf(SortBy.NAME) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var dlg by remember { mutableStateOf<Dlg?>(null) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val tick by Transfers.doneTick.collectAsState()
+
+    LaunchedEffect(Unit) {
+        if (a.path == null && a.roots.isEmpty() && !a.loading) a.go(null)
+        if (b.path == null && b.roots.isEmpty() && !b.loading) b.go(null)
+    }
+    LaunchedEffect(tick) {
+        if (tick > 0) {
+            a.refresh()
+            b.refresh()
+        }
+    }
+
+    val activePane = if (active == 0) a else b
+    BackHandler {
+        when {
+            activePane.selected.isNotEmpty() -> activePane.selected = emptySet()
+            activePane.canGoUp() -> activePane.up()
+            else -> onBack()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Elena Explorer", fontSize = 18.sp) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("<") } },
+                actions = {
+                    TextButton(onClick = { dual = !dual }) { Text(if (dual) "1 pane" else "2 panes") }
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text("Sort") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            SortBy.values().forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text((if (s == sortBy) "* " else "") + s.label) },
+                                    onClick = {
+                                        sortBy = s
+                                        sortMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            TransferBar()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (landscape && dual) {
+                    Row(Modifier.fillMaxSize()) {
+                        PaneView(a, b, active == 0, sortBy, { active = 0 }, { dlg = it }, Modifier.weight(1f).fillMaxHeight())
+                        PaneView(b, a, active == 1, sortBy, { active = 1 }, { dlg = it }, Modifier.weight(1f).fillMaxHeight())
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (dual || active == 0) {
+                            PaneView(a, b, active == 0, sortBy, { active = 0 }, { dlg = it }, Modifier.weight(1f).fillMaxWidth())
+                        }
+                        if (dual || active == 1) {
+                            PaneView(b, a, active == 1, sortBy, { active = 1 }, { dlg = it }, Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    when (val d = dlg) {
+        null -> {}
+        is Dlg.Rename -> {
+            var nm by remember(d) { mutableStateOf(d.e.name) }
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("Rename") },
+                text = { OutlinedTextField(value = nm, onValueChange = { nm = it }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val newName = nm.trim()
+                        dlg = null
+                        if (newName.isEmpty() || newName.contains('/')) {
+                            toast("Invalid name")
+                        } else if (newName != d.e.name) {
+                            val parent = parentOf(d.e.path)
+                            if (parent != null) {
+                                appScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            d.pane.source.rename(d.e.path, joinPath(parent, newName))
+                                        }
+                                        d.pane.refresh()
+                                    } catch (ex: Exception) {
+                                        toast(ex.message ?: "Rename failed")
+                                    }
+                                }
+                            }
+                        }
+                    }) { Text("Rename") }
+                },
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+            )
+        }
+        is Dlg.NewFolder -> {
+            var nm by remember(d) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("New folder") },
+                text = { OutlinedTextField(value = nm, onValueChange = { nm = it }, singleLine = true, label = { Text("Name") }) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val newName = nm.trim()
+                        val dir = d.pane.path
+                        dlg = null
+                        if (newName.isEmpty() || newName.contains('/') || dir == null) {
+                            toast("Invalid name")
+                        } else {
+                            appScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { d.pane.source.mkdir(joinPath(dir, newName)) }
+                                    d.pane.refresh()
+                                } catch (ex: Exception) {
+                                    toast(ex.message ?: "Could not create folder")
+                                }
+                            }
+                        }
+                    }) { Text("Create") }
+                },
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+            )
+        }
+        is Dlg.Delete -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            title = { Text("Delete ${d.list.size} item(s)?") },
+            text = { Text("This cannot be undone.\n\n" + d.list.take(5).joinToString("\n") { it.name }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    dlg = null
+                    d.pane.selected = emptySet()
+                    Transfers.delete(d.pane.source, d.list)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+        )
+        is Dlg.Conflict -> {
+            val run = { policy: Policy ->
+                dlg = null
+                Transfers.transfer(d.src, d.list, d.dst, d.dstDir, d.move, policy)
+                if (d.move) Clip.clear()
+            }
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("Name already exists") },
+                text = { Text("Some items already exist in the destination folder. What should happen?") },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = { run(Policy.REPLACE) }) { Text("Replace") }
+                        TextButton(onClick = { run(Policy.KEEP_BOTH) }) { Text("Keep both") }
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { run(Policy.SKIP) }) { Text("Skip") }
+                        TextButton(onClick = { dlg = null }) { Text("Cancel") }
+                    }
+                },
+            )
+        }
+        is Dlg.FileMenu -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            title = { Text(d.e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = { Text(fmtSize(d.e.size) + "  " + fmtDate(d.e.mtime)) },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        dlg = null
+                        openFile(ctx, d.pane.source, d.e)
+                    }) { Text("Open") }
+                    TextButton(onClick = { dlg = null; d.pane.toggle(d.e.path) }) { Text("Select") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
+        )
+        is Dlg.Info -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            title = { Text(d.e.name) },
+            text = { Text("${d.src.label}\n${d.e.path}\n${fmtSize(d.e.size)}\n${fmtDate(d.e.mtime)}") },
+            confirmButton = { TextButton(onClick = { dlg = null }) { Text("OK") } },
+        )
+    }
+}
+
+@Composable
+fun TransferBar() {
+    val t by Transfers.state.collectAsState()
+    val s = t ?: return
+    Card(
+        Modifier.fillMaxWidth().padding(6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(s.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            if (!s.finished) {
+                Text(s.currentFile, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                if (s.bytesTotal > 0) {
+                    val frac = (s.bytesDone.toFloat() / s.bytesTotal).coerceIn(0f, 1f)
+                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                }
+                Text(
+                    "${fmtSize(s.bytesDone)} / ${fmtSize(s.bytesTotal)}   ${fmtSize(s.speed)}/s   ${s.filesDone}/${s.filesTotal} files",
+                    fontSize = 12.sp,
+                )
+                TextButton(onClick = { Transfers.cancel() }) { Text("Cancel") }
+            } else {
+                val skipped = if (s.skipped > 0) ", ${s.skipped} skipped" else ""
+                Text(
+                    when {
+                        s.cancelled -> "Cancelled"
+                        s.errors.isEmpty() -> "Done$skipped"
+                        else -> "Finished with ${s.errors.size} problem(s)$skipped"
+                    },
+                    fontSize = 13.sp,
+                )
+                s.errors.take(3).forEach {
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { Transfers.dismiss() }) { Text("Close") }
+            }
+        }
+    }
+}
+
+@Composable
+fun PaneView(
+    p: PaneState,
+    other: PaneState,
+    isActive: Boolean,
+    sortBy: SortBy,
+    onActivate: () -> Unit,
+    onDlg: (Dlg) -> Unit,
+    modifier: Modifier,
+) {
+    val peers by Prefs.peers.collectAsState()
+    val sorted = remember(p.entries, sortBy) { sortEntries(p.entries, sortBy) }
+    var srcMenu by remember { mutableStateOf(false) }
+    val clipItems = Clip.items
+    val clipSrc = Clip.src
+    val borderColor = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+
+    Column(modifier.border(if (isActive) 2.dp else 1.dp, borderColor).background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                TextButton(onClick = {
+                    onActivate()
+                    srcMenu = true
+                }) { Text(p.source.label + " v", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                DropdownMenu(expanded = srcMenu, onDismissRequest = { srcMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("This phone") },
+                        onClick = {
+                            srcMenu = false
+                            p.setSource(LocalSource)
+                        },
+                    )
+                    peers.forEach { pe ->
+                        DropdownMenuItem(
+                            text = { Text(pe.name) },
+                            onClick = {
+                                srcMenu = false
+                                p.setSource(RemoteSource(pe.id))
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { onActivate(); p.up() }, enabled = p.canGoUp()) { Text("Up") }
+            TextButton(onClick = { onActivate(); p.refresh() }) { Text("Refresh") }
+            TextButton(onClick = {
+                onActivate()
+                if (p.path != null) onDlg(Dlg.NewFolder(p)) else toast("Open a folder first")
+            }) { Text("New") }
+        }
+        Text(
+            p.path ?: "Choose a storage",
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+
+        val sel = p.entries.filter { it.path in p.selected }
+        if (sel.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Text("${sel.size} selected", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                TextButton(onClick = {
+                    Clip.set(p.source, sel, false)
+                    p.selected = emptySet()
+                    toast("Copied ${sel.size} - open a folder and tap Paste")
+                }) { Text("Copy") }
+                TextButton(onClick = {
+                    Clip.set(p.source, sel, true)
+                    p.selected = emptySet()
+                    toast("Cut ${sel.size} - open a folder and tap Paste")
+                }) { Text("Cut") }
+                TextButton(onClick = {
+                    startTransfer(p.source, sel, other, false, onDlg)
+                    p.selected = emptySet()
+                }) { Text("Copy to other") }
+                TextButton(onClick = {
+                    startTransfer(p.source, sel, other, true, onDlg)
+                    p.selected = emptySet()
+                }) { Text("Move to other") }
+                if (sel.size == 1) TextButton(onClick = { onDlg(Dlg.Rename(p, sel[0])) }) { Text("Rename") }
+                TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }
+                TextButton(onClick = { p.selected = emptySet() }) { Text("Clear") }
+            }
+        } else if (clipSrc != null && clipItems.isNotEmpty() && p.path != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        onActivate()
+                        startTransfer(clipSrc, clipItems, p, Clip.move, onDlg)
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text("Paste ${clipItems.size} here (${if (Clip.move) "move" else "copy"})", fontSize = 12.sp) }
+                TextButton(onClick = { Clip.clear() }) { Text("Drop") }
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (p.path == null) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(p.roots, key = { it.path }) { r ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .combinedClickableSafe { onActivate(); p.go(r.path) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("💾", fontSize = 22.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(r.label, fontWeight = FontWeight.Bold)
+                                Text("${fmtSize(r.free)} free of ${fmtSize(r.total)}", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(sorted, key = { it.path }) { e ->
+                        FileRow(
+                            e = e,
+                            selected = e.path in p.selected,
+                            selecting = p.selected.isNotEmpty(),
+                            onClick = {
+                                onActivate()
+                                if (p.selected.isNotEmpty()) p.toggle(e.path)
+                                else if (e.dir) p.go(e.path)
+                                else onDlg(Dlg.FileMenu(p, e))
+                            },
+                            onLong = {
+                                onActivate()
+                                p.toggle(e.path)
+                            },
+                        )
+                    }
+                }
+            }
+            if (p.loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            }
+            val err = p.error
+            if (err != null) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(err, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    TextButton(onClick = { p.refresh() }) { Text("Try again") }
+                }
+            } else if (!p.loading && p.path != null && sorted.isEmpty()) {
+                Text("Empty folder", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
+    this.combinedClickable(onClick = onClick, onLongClick = null)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FileRow(e: FEntry, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent
+    Row(
+        Modifier.fillMaxWidth()
+            .background(bg)
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selecting) {
+            Checkbox(checked = selected, onCheckedChange = null)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(iconFor(e), fontSize = 22.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+            Text(
+                if (e.dir) fmtDate(e.mtime) else fmtSize(e.size) + "   " + fmtDate(e.mtime),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

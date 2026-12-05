@@ -1,0 +1,340 @@
+package com.elena.explorer
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+
+/**
+ * Tiny HTTPS file server. Every request needs the secret token from the pairing code.
+ * Endpoints: info list stat get put mkdir rename delete copy (all under /api/).
+ */
+class FileServer(private val port: Int) {
+    private class Req(
+        val method: String,
+        val path: String,
+        val q: Map<String, String>,
+        val h: Map<String, String>,
+    )
+
+    private class Fail(var count: Int, var until: Long)
+
+    @Volatile
+    private var running = false
+    private var ss: SSLServerSocket? = null
+    private val pool = Executors.newCachedThreadPool { r ->
+        Thread(r, "elx-conn").apply { isDaemon = true }
+    }
+    private val fails = ConcurrentHashMap<String, Fail>()
+    private val active = AtomicInteger(0)
+
+    fun start() {
+        val s = Tls.serverContext().serverSocketFactory.createServerSocket() as SSLServerSocket
+        s.reuseAddress = true
+        s.bind(InetSocketAddress(port), 64)
+        ss = s
+        running = true
+        Thread({ acceptLoop(s) }, "elx-accept").apply { isDaemon = true }.start()
+    }
+
+    fun stop() {
+        running = false
+        try {
+            ss?.close()
+        } catch (e: Exception) {
+        }
+        pool.shutdownNow()
+        ServerState.clients.value = 0
+    }
+
+    private fun acceptLoop(s: SSLServerSocket) {
+        while (running) {
+            val c = try {
+                s.accept()
+            } catch (e: IOException) {
+                if (!running) break
+                Thread.sleep(50)
+                continue
+            }
+            try {
+                pool.execute { serve(c as SSLSocket) }
+            } catch (e: Exception) {
+                try {
+                    c.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun serve(sock: SSLSocket) {
+        ServerState.clients.value = active.incrementAndGet()
+        try {
+            sock.soTimeout = 60_000
+            sock.tcpNoDelay = true
+            val ip = sock.inetAddress?.hostAddress ?: "?"
+            val inp = BufferedInputStream(sock.inputStream, 65536)
+            val out = BufferedOutputStream(sock.outputStream, 65536)
+            while (running) {
+                val req = readRequest(inp) ?: break
+                val keep = try {
+                    handle(req, inp, out, ip)
+                } catch (e: Exception) {
+                    false
+                }
+                out.flush()
+                if (!keep) break
+            }
+        } catch (e: Exception) {
+            // connection dropped, handshake failed (wrong cert pinned), timeout...
+        } finally {
+            try {
+                sock.close()
+            } catch (_: Exception) {
+            }
+            ServerState.clients.value = active.decrementAndGet()
+        }
+    }
+
+    private fun readLine(i: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = i.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+            if (sb.length > 16384) throw IOException("line too long")
+        }
+        return sb.toString()
+    }
+
+    private fun readRequest(i: InputStream): Req? {
+        val line = readLine(i) ?: return null
+        val parts = line.split(' ')
+        if (parts.size < 2) return null
+        val target = parts[1]
+        val qi = target.indexOf('?')
+        val path = if (qi < 0) target else target.substring(0, qi)
+        val q = HashMap<String, String>()
+        if (qi >= 0) {
+            for (kv in target.substring(qi + 1).split('&')) {
+                if (kv.isEmpty()) continue
+                val e = kv.indexOf('=')
+                val k = if (e < 0) kv else kv.substring(0, e)
+                val v = if (e < 0) "" else kv.substring(e + 1)
+                q[URLDecoder.decode(k, "UTF-8")] = URLDecoder.decode(v, "UTF-8")
+            }
+        }
+        val h = HashMap<String, String>()
+        while (true) {
+            val l = readLine(i) ?: return null
+            if (l.isEmpty()) break
+            val c = l.indexOf(':')
+            if (c > 0) h[l.substring(0, c).trim().lowercase()] = l.substring(c + 1).trim()
+        }
+        return Req(parts[0].uppercase(), path, q, h)
+    }
+
+    private fun status(code: Int) = when (code) {
+        200 -> "OK"
+        206 -> "Partial Content"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        403 -> "Forbidden"
+        404 -> "Not Found"
+        405 -> "Method Not Allowed"
+        409 -> "Conflict"
+        411 -> "Length Required"
+        416 -> "Range Not Satisfiable"
+        429 -> "Too Many Requests"
+        else -> "Error"
+    }
+
+    private fun send(out: OutputStream, code: Int, ctype: String, body: ByteArray) {
+        val head = "HTTP/1.1 $code ${status(code)}\r\nContent-Type: $ctype\r\n" +
+            "Content-Length: ${body.size}\r\nConnection: keep-alive\r\n\r\n"
+        out.write(head.toByteArray())
+        out.write(body)
+    }
+
+    private fun sendJson(out: OutputStream, code: Int, j: JSONObject) =
+        send(out, code, "application/json; charset=utf-8", j.toString().toByteArray())
+
+    private fun err(msg: String) = JSONObject().put("error", msg)
+
+    private fun need(req: Req, key: String): String =
+        req.q[key] ?: throw SourceException("Missing parameter: $key", 400)
+
+    private fun writable() {
+        if (Prefs.readOnly) throw SourceException("This phone is in read-only mode", 403)
+    }
+
+    /** @return true to keep the connection open */
+    private fun handle(req: Req, inp: InputStream, out: OutputStream, ip: String): Boolean {
+        val now = System.currentTimeMillis()
+        val f = fails[ip]
+        if (f != null && f.until > now) {
+            sendJson(out, 429, err("Too many wrong attempts, try later"))
+            return false
+        }
+        val tok = req.h["x-token"] ?: ""
+        if (!MessageDigest.isEqual(tok.toByteArray(), Prefs.token.toByteArray())) {
+            val fi = fails.getOrPut(ip) { Fail(0, 0) }
+            fi.count++
+            if (fi.count >= 8) {
+                fi.until = now + 5 * 60_000
+                fi.count = 0
+            }
+            Thread.sleep(400)
+            sendJson(out, 401, err("Bad token"))
+            return false
+        }
+        fails.remove(ip)
+
+        try {
+            when (req.path) {
+                "/api/info" -> sendJson(out, 200, info())
+                "/api/list" -> {
+                    val items = LocalSource.list(need(req, "path"))
+                    val arr = JSONArray()
+                    for (e in items) arr.put(entryJson(e))
+                    sendJson(out, 200, JSONObject().put("entries", arr))
+                }
+                "/api/stat" -> {
+                    val e = LocalSource.stat(need(req, "path")) ?: throw SourceException("Not found", 404)
+                    sendJson(out, 200, entryJson(e))
+                }
+                "/api/get" -> sendFile(req, out)
+                "/api/put" -> {
+                    if (req.method != "PUT") throw SourceException("Use PUT", 405)
+                    writable()
+                    val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    val mtime = req.q["mtime"]?.toLongOrNull() ?: 0L
+                    LocalSource.write(need(req, "path"), len, mtime, BoundedInput(inp, len))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/mkdir" -> {
+                    writable()
+                    LocalSource.mkdir(need(req, "path"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rename" -> {
+                    writable()
+                    LocalSource.rename(need(req, "path"), need(req, "to"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/delete" -> {
+                    writable()
+                    LocalSource.delete(need(req, "path"), req.q["recursive"] == "1")
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/copy" -> {
+                    writable()
+                    LocalSource.copyWithin(need(req, "path"), need(req, "to"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                else -> throw SourceException("Unknown endpoint", 404)
+            }
+            return true
+        } catch (e: SourceException) {
+            sendJson(out, if (e.status in 400..499) e.status else 500, err(e.message ?: "Error"))
+            return false
+        } catch (e: Exception) {
+            sendJson(out, 500, err(e.message ?: e.toString()))
+            return false
+        }
+    }
+
+    private fun entryJson(e: FEntry) =
+        JSONObject().put("n", e.name).put("d", e.dir).put("s", e.size).put("m", e.mtime)
+
+    private fun info(): JSONObject {
+        val roots = JSONArray()
+        for (r in LocalSource.roots()) {
+            roots.put(JSONObject().put("p", r.path).put("l", r.label).put("t", r.total).put("f", r.free))
+        }
+        return JSONObject()
+            .put("id", Prefs.deviceId)
+            .put("name", Prefs.deviceName)
+            .put("ver", 1)
+            .put("ro", Prefs.readOnly)
+            .put("roots", roots)
+            .put("addrs", JSONArray(ServerState.addresses()))
+    }
+
+    private fun sendFile(req: Req, out: OutputStream) {
+        val file = LocalSource.jail(need(req, "path"))
+        if (!file.isFile) throw SourceException("Not a file", 404)
+        val total = file.length()
+        var start = 0L
+        var end = total - 1
+        var partial = false
+        val range = req.h["range"]
+        if (range != null && total > 0) {
+            val m = Regex("bytes=(\\d*)-(\\d*)").matchEntire(range.trim())
+            if (m != null) {
+                val a = m.groupValues[1]
+                val b = m.groupValues[2]
+                if (a.isNotEmpty()) {
+                    start = a.toLong()
+                    if (b.isNotEmpty()) end = minOf(b.toLong(), total - 1)
+                } else if (b.isNotEmpty()) {
+                    start = maxOf(0L, total - b.toLong())
+                }
+                partial = true
+                if (start > end || start >= total) throw SourceException("Range not satisfiable", 416)
+            }
+        }
+        val len = if (total == 0L) 0L else end - start + 1
+        val head = StringBuilder()
+        head.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+        head.append("Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n")
+        if (partial) head.append("Content-Range: bytes $start-$end/$total\r\n")
+        head.append("Content-Length: $len\r\nConnection: keep-alive\r\n\r\n")
+        out.write(head.toString().toByteArray())
+        if (len > 0) {
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(start)
+                val buf = ByteArray(256 * 1024)
+                var left = len
+                while (left > 0) {
+                    val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    if (n < 0) throw IOException("file shrank while sending")
+                    out.write(buf, 0, n)
+                    left -= n
+                }
+            }
+        }
+    }
+
+    /** Reads exactly [limit] bytes of the request body, then reports end of stream. */
+    private class BoundedInput(private val inner: InputStream, private var left: Long) : InputStream() {
+        override fun read(): Int {
+            if (left <= 0) return -1
+            val b = inner.read()
+            if (b < 0) throw IOException("Upload interrupted")
+            left--
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            val n = inner.read(b, off, minOf(len.toLong(), left).toInt())
+            if (n < 0) throw IOException("Upload interrupted")
+            left -= n
+            return n
+        }
+    }
+}
