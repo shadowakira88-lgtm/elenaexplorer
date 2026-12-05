@@ -28,12 +28,19 @@ object LocalSource : FileSource {
         if (cache.isNotEmpty() && now - cacheAt < 3000) return cache
         val out = ArrayList<Vol>()
         val seen = HashSet<String>()
-        fun add(d: File, label: String) {
-            if (!d.isDirectory || !d.canRead()) return
-            val key = d.name.takeIf { it.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9a-fA-F-]{36}")) } ?: d.path
-            if (seen.add(d.path) && seen.add(key)) out += Vol(d, label)
+        val uuidRe = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9a-fA-F-]{36}")
+        fun add(d: File, label: String, force: Boolean = false) {
+            if (!d.isDirectory) return
+            if (!force && !d.canRead()) return
+            val uuid = d.name.takeIf { uuidRe.matches(it) }
+            val cp = canon(d).path
+            if (d.path in seen || cp in seen || (uuid != null && uuid in seen)) return
+            seen += d.path
+            seen += cp
+            if (uuid != null) seen += uuid
+            out += Vol(d, label)
         }
-        add(Environment.getExternalStorageDirectory(), "Internal storage")
+        add(Environment.getExternalStorageDirectory(), "Internal storage", force = true)
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 val sm = App.instance.getSystemService(StorageManager::class.java)
@@ -41,7 +48,7 @@ object LocalSource : FileSource {
                     val d = v.directory ?: continue
                     val st = v.state
                     if (st == Environment.MEDIA_MOUNTED || st == Environment.MEDIA_MOUNTED_READ_ONLY) {
-                        add(d, v.getDescription(App.instance) ?: d.name)
+                        add(d, v.getDescription(App.instance) ?: d.name, force = true)
                     }
                 }
             }
@@ -91,7 +98,13 @@ object LocalSource : FileSource {
     override fun list(path: String): List<FEntry> {
         val d = jail(path)
         if (!d.isDirectory) throw SourceException("Not a folder", 404)
-        val arr = d.listFiles() ?: throw SourceException("Cannot read this folder (no permission)", 403)
+        if (!Perm.hasAllFiles()) {
+            throw SourceException(
+                "All files access is OFF on this phone. Open Elena Explorer on it and tap Allow file access.",
+                403,
+            )
+        }
+        val arr = d.listFiles() ?: throw SourceException("Cannot read this folder", 403)
         return arr.map { entry(it) }
     }
 
