@@ -31,6 +31,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -90,10 +91,12 @@ fun Overlay(content: @Composable () -> Unit) {
 @Composable
 fun OverlayLayers() {
     val host = LocalOverlayHost.current
-    host.layers.forEach { l ->
+    host.layers.forEachIndexed { i, l ->
         key(l) {
-            val c = l.content.value
-            c()
+            CompositionLocalProvider(LocalNavLayer provides i + 1) {
+                val c = l.content.value
+                c()
+            }
         }
     }
 }
@@ -101,8 +104,12 @@ fun OverlayLayers() {
 /** While an overlay is open the explorer's key mapping is paused so D-pad / OK move the focus instead. */
 @Composable
 fun OverlayKeySync() {
-    val any = LocalOverlayHost.current.layers.isNotEmpty()
-    SideEffect { KeyBus.blocked = any }
+    val count = LocalOverlayHost.current.layers.size
+    SideEffect { KeyBus.blocked = count > 0 }
+    LaunchedEffect(count) {
+        delay(200)
+        KNav.ensureCurrent()
+    }
 }
 
 @Composable
@@ -188,6 +195,7 @@ fun FocusRow(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Compo
     Row(
         modifier
             .fillMaxWidth()
+            .kpNav(onClick, shape = RoundedCornerShape(4.dp))
             .onFocusChanged { f = it.isFocused }
             .background(if (f) prim.copy(alpha = 0.28f) else Color.Transparent)
             .then(if (f) Modifier.border(2.dp, prim) else Modifier)
@@ -227,6 +235,7 @@ private fun Key(label: String, modifier: Modifier = Modifier, accent: Boolean = 
     Box(
         modifier
             .height(40.dp)
+            .kpNav(onClick, shape = shape)
             .onFocusChanged { f = it.isFocused }
             .clip(shape)
             .background(
@@ -393,6 +402,7 @@ fun OutlinedTextField(
         Box(
             Modifier
                 .fillMaxWidth()
+                .kpNav({ open = true }, shape = shape)
                 .onFocusChanged { f = it.isFocused }
                 .clip(shape)
                 .border(if (f) 2.dp else 1.dp, if (f) cs.primary else cs.outline, shape)

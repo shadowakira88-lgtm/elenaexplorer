@@ -24,8 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -34,7 +34,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -749,6 +748,7 @@ fun PaneView(
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(if (showCursor && ri == p.cursor) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                .kpNav({ onActivate(); p.go(r.path) })
                                 .combinedClickableSafe { onActivate(); p.go(r.path) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -815,6 +815,7 @@ fun FileRow(e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, o
         Modifier.fillMaxWidth()
             .background(bg)
             .then(if (cursor) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
+            .kpNav(onClick, shape = RoundedCornerShape(2.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

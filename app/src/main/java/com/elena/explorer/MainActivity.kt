@@ -171,8 +171,8 @@ class MainActivity : ComponentActivity() {
         }
         if (KeyBus.press(c)) return
         when (c) {
-            KeyEvent.KEYCODE_DPAD_CENTER -> sendClick()
-            in 19..22 -> UiNav.move(c)
+            KeyEvent.KEYCODE_DPAD_CENTER -> KNav.confirm()
+            in 19..22 -> KNav.move(KNav.dirOf(c))
         }
     }
 
@@ -256,6 +256,11 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN) KNav.active = false
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val cap = KeyBus.capture
         if (cap != null) {
@@ -289,18 +294,15 @@ class MainActivity : ComponentActivity() {
         } else if (e.action == KeyEvent.ACTION_UP && KeyBus.handleUp(c)) {
             return true
         }
-        if (synth) {
-            val ke = KeyEvent(e.downTime, e.eventTime, e.action, c, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source)
-            val handled = super.dispatchKeyEvent(ke)
-            // A synthesized D-pad key does not move the focus by itself: do it here.
-            if (!handled && e.action == KeyEvent.ACTION_DOWN && c in 19..22) UiNav.move(c)
+        // Everywhere else the keypad moves a highlighted item around (see KNav) and OK presses it.
+        val isDir = c in 19..22
+        val isOk = c == KeyEvent.KEYCODE_DPAD_CENTER || c == KeyEvent.KEYCODE_ENTER ||
+            c == KeyEvent.KEYCODE_NUMPAD_ENTER || c == KeyEvent.KEYCODE_BUTTON_A
+        if (isDir || isOk) {
+            if (e.action == KeyEvent.ACTION_DOWN) {
+                if (isDir) KNav.move(KNav.dirOf(c)) else if (e.repeatCount == 0) KNav.confirm()
+            }
             return true
-        }
-        // Gamepad A / B work as OK / Back everywhere the system handles keys (Home, Settings, dialogs, keyboard).
-        if (c == KeyEvent.KEYCODE_BUTTON_A) {
-            return super.dispatchKeyEvent(
-                KeyEvent(e.downTime, e.eventTime, e.action, KeyEvent.KEYCODE_DPAD_CENTER, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source),
-            )
         }
         if (c == KeyEvent.KEYCODE_BUTTON_B) {
             if (e.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
@@ -362,18 +364,9 @@ fun Root() {
     val vr by Prefs.vr.collectAsState()
     val host = remember { OverlayHost() }
     val ctx = LocalContext.current
-    val fm = LocalFocusManager.current
-    SideEffect { UiNav.focus = fm }
-    val startFocus = remember { FocusRequester() }
     LaunchedEffect(screen) {
-        if (screen !is Screen.Explorer) {
-            delay(250)
-            try {
-                startFocus.requestFocus()
-            } catch (e: Exception) {
-                fm.moveFocus(FocusDirection.Next)
-            }
-        }
+        delay(300)
+        KNav.ensureCurrent()
     }
     LaunchedEffect(vr.on) { applyVrWindow(ctx, vr.on) }
     CompositionLocalProvider(LocalOverlayHost provides host) {
@@ -386,14 +379,12 @@ fun Root() {
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                 ) {
-                    Box(Modifier.fillMaxSize().focusRequester(startFocus).focusGroup()) {
-                        when (screen) {
-                            is Screen.Home -> HomeScreen(go = { screen = it })
-                            is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings })
-                            is Screen.Settings -> SettingsScreen(onBack = goHome)
-                            is Screen.MyCode -> MyCodeScreen(onBack = goHome)
-                            is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
-                        }
+                    when (screen) {
+                        is Screen.Home -> HomeScreen(go = { screen = it })
+                        is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings })
+                        is Screen.Settings -> SettingsScreen(onBack = goHome)
+                        is Screen.MyCode -> MyCodeScreen(onBack = goHome)
+                        is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
                     }
                 }
                 OverlayLayers()
