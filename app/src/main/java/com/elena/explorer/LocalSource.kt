@@ -1,6 +1,8 @@
 package com.elena.explorer
 
+import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -12,22 +14,56 @@ object LocalSource : FileSource {
     override val id = "local"
     override val label get() = "This phone"
 
-    private fun rootDirs(): List<File> {
-        val out = ArrayList<File>()
-        out += Environment.getExternalStorageDirectory()
-        File("/storage").listFiles()?.forEach { f ->
-            if (f.name != "emulated" && f.name != "self" && f.isDirectory && f.canRead()) out += f
+    private class Vol(val dir: File, val label: String)
+
+    @Volatile
+    private var cache: List<Vol> = emptyList()
+
+    @Volatile
+    private var cacheAt = 0L
+
+    /** Internal storage plus every mounted SD card / USB stick / USB hard disk (refreshed every few seconds). */
+    private fun volumes(): List<Vol> {
+        val now = System.currentTimeMillis()
+        if (cache.isNotEmpty() && now - cacheAt < 3000) return cache
+        val out = ArrayList<Vol>()
+        val seen = HashSet<String>()
+        fun add(d: File, label: String) {
+            if (!d.isDirectory || !d.canRead()) return
+            val key = d.name.takeIf { it.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9a-fA-F-]{36}")) } ?: d.path
+            if (seen.add(d.path) && seen.add(key)) out += Vol(d, label)
         }
+        add(Environment.getExternalStorageDirectory(), "Internal storage")
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val sm = App.instance.getSystemService(StorageManager::class.java)
+                for (v in sm.storageVolumes) {
+                    val d = v.directory ?: continue
+                    val st = v.state
+                    if (st == Environment.MEDIA_MOUNTED || st == Environment.MEDIA_MOUNTED_READ_ONLY) {
+                        add(d, v.getDescription(App.instance) ?: d.name)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+        }
+        File("/storage").listFiles()?.forEach { f ->
+            if (f.name != "emulated" && f.name != "self") add(f, "SD card / USB (${f.name})")
+        }
+        // Android TV boxes and older phones mount drives in other places.
+        for (base in listOf("/mnt/media_rw", "/mnt/usb", "/mnt/usbhost", "/mnt/usb_storage", "/storage/usb")) {
+            File(base).listFiles()?.forEach { f -> add(f, "USB drive (${f.name})") }
+        }
+        for (p in listOf("/mnt/sdcard2", "/mnt/external_sd", "/mnt/extsd", "/mnt/ext_sdcard")) add(File(p), "SD card")
+        cache = out
+        cacheAt = now
         return out
     }
 
-    override fun roots(): List<RootInfo> = rootDirs().mapIndexed { i, f ->
-        RootInfo(
-            f.path,
-            if (i == 0) "Internal storage" else "Card / USB (${f.name})",
-            f.totalSpace,
-            f.freeSpace,
-        )
+    private fun rootDirs(): List<File> = volumes().map { it.dir }
+
+    override fun roots(): List<RootInfo> = volumes().map {
+        RootInfo(it.dir.path, it.label, it.dir.totalSpace, it.dir.freeSpace)
     }
 
     private fun canon(f: File): File = try {
