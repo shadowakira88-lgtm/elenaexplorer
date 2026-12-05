@@ -100,6 +100,42 @@ fun HomeScreen(go: (Screen) -> Unit) {
     ) {
         Text("Elena Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
 
+        SectionCard("Paired devices") {
+            if (peers.isEmpty()) {
+                Text(
+                    "No device yet. Open \"My pairing code\" on the other phone, then tap Add device here and scan it.",
+                    fontSize = 14.sp,
+                )
+            }
+            peers.forEach { p ->
+                val addr = online[p.id]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, fontWeight = FontWeight.Bold)
+                        Text(addr ?: "not reachable right now", fontSize = 12.sp)
+                    }
+                    TextButton(onClick = {
+                        Panes.b.switchTo(RemoteSource(p.id))
+                        go(Screen.Explorer)
+                    }) { Text("Browse") }
+                    TextButton(onClick = { removing = p }) { Text("Remove") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { go(Screen.AddDevice) }) { Text("Add device") }
+                OutlinedButton(onClick = { pingTick++ }) { Text("Refresh") }
+            }
+        }
+
+        Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
+        OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
+
         SectionCard("VR mode") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -184,41 +220,6 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
         }
 
-        SectionCard("Paired devices") {
-            if (peers.isEmpty()) {
-                Text(
-                    "No device yet. Open \"My pairing code\" on the other phone, then tap Add device here and scan it.",
-                    fontSize = 14.sp,
-                )
-            }
-            peers.forEach { p ->
-                val addr = online[p.id]
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, fontWeight = FontWeight.Bold)
-                        Text(addr ?: "not reachable right now", fontSize = 12.sp)
-                    }
-                    TextButton(onClick = {
-                        Panes.b.switchTo(RemoteSource(p.id))
-                        go(Screen.Explorer)
-                    }) { Text("Browse") }
-                    TextButton(onClick = { removing = p }) { Text("Remove") }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { go(Screen.AddDevice) }) { Text("Add device") }
-                OutlinedButton(onClick = { pingTick++ }) { Text("Refresh") }
-            }
-        }
-
-        Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
-        OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
     }
 
     removing?.let { p ->

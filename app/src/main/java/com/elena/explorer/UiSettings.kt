@@ -42,7 +42,8 @@ private fun restartSharing(ctx: Context) {
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    BackHandler { onBack() }
+    var section by remember { mutableStateOf<String?>(null) }
+    BackHandler { if (section != null) section = null else onBack() }
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(Prefs.deviceName) }
     var port by remember { mutableStateOf(Prefs.port.toString()) }
@@ -63,11 +64,19 @@ fun SettingsScreen(onBack: () -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row { TextButton(onClick = onBack) { Text("< Back") } }
-        Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        UpdateCard()
-        VrSettingsCard()
-
+        Row { TextButton(onClick = { if (section != null) section = null else onBack() }) { Text(if (section != null) "< Settings" else "< Back") } }
+        Text(section ?: "Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        when (section) {
+            null -> {
+                SettingsEntry("App update", "Version and check for updates") { section = "App update" }
+                SettingsEntry("VR mode", "Goggles view, size, eye distance, position") { section = "VR mode" }
+                SettingsEntry("Sharing", "Device name, port, UPnP, DDNS, read-only, auto start") { section = "Sharing" }
+                SettingsEntry("Keypad", "Teach your keypad and map explorer keys") { section = "Keypad" }
+                SettingsEntry("Background and access", "Battery, file permission, reset access key") { section = "Background and access" }
+            }
+            "App update" -> UpdateCard()
+            "VR mode" -> VrSettingsCard()
+            "Sharing" -> {
         OutlinedTextField(
             value = name,
             onValueChange = {
@@ -145,7 +154,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Prefs.autoStart = it
             })
         }
-
+            }
+            "Keypad" -> {
         NavKeysCard()
 
         Text("Keypad mapping", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -172,7 +182,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
         }
         OutlinedButton(onClick = { KeyMap.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Reset to default keys") }
-
+            }
+            else -> {
         OutlinedButton(onClick = { Perm.requestBatteryExemption(ctx) }, modifier = Modifier.fillMaxWidth()) {
             Text("Keep running in background (battery)")
         }
@@ -187,6 +198,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+            }
+        }
     }
 
     assigning?.let { act ->
@@ -223,5 +236,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmToken = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun SettingsEntry(title: String, sub: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
