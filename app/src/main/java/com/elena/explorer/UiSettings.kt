@@ -65,6 +65,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     ) {
         Row { TextButton(onClick = onBack) { Text("< Back") } }
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        UpdateCard()
 
         OutlinedTextField(
             value = name,

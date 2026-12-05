@@ -103,6 +103,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
     ) {
         Text("Elena Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
 
+        UpdateCard()
+
         if (!hasAll) {
             SectionCard("Permission needed") {
                 Text("Allow \"All files access\" so Elena Explorer can see and manage the files on this phone.")
