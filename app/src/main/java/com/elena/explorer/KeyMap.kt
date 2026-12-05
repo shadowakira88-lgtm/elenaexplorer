@@ -181,6 +181,14 @@ object KeyBus {
         return false
     }
 
+    /** Fires an explorer action directly (used by the Menu navigation key). */
+    fun emit(act: Act): Boolean {
+        if (!active()) return false
+        used.value = true
+        events.tryEmit(act)
+        return true
+    }
+
     /** A direction that came from a stick / hat (no key-up): act immediately. */
     fun press(code: Int): Boolean {
         if (!active()) return false

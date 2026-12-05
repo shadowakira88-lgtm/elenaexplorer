@@ -179,12 +179,38 @@ class MainActivity : ComponentActivity() {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) cap(e.keyCode)
             return true
         }
-        val c = e.keyCode
+        var c = e.keyCode
+        // Keys the user taught the app (Settings > Navigation keys) become Up/Down/Left/Right/OK/Back/Menu everywhere.
+        val na = NavMap.actionFor(c)
+        var synth = false
+        if (na != null) {
+            when (na) {
+                NavAct.BACK -> {
+                    if (e.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
+                    return true
+                }
+                NavAct.MENU -> {
+                    if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) KeyBus.emit(Act.MENU)
+                    return true
+                }
+                else -> {
+                    c = na.target
+                    synth = true
+                }
+            }
+        }
         if (e.action == KeyEvent.ACTION_DOWN) {
             if (c in 19..23 || c in 96..110 || c == KeyEvent.KEYCODE_ENTER) KeyBus.used.value = true
             if (c in 19..22) lastDpadAt = android.os.SystemClock.uptimeMillis()
             if (KeyBus.handleDown(c, e.repeatCount)) return true
         } else if (e.action == KeyEvent.ACTION_UP && KeyBus.handleUp(c)) {
+            return true
+        }
+        if (synth) {
+            val ke = KeyEvent(e.downTime, e.eventTime, e.action, c, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source)
+            val handled = super.dispatchKeyEvent(ke)
+            // A synthesized D-pad key does not move the focus by itself: do it here.
+            if (!handled && e.action == KeyEvent.ACTION_DOWN && c in 19..22) UiNav.move(c)
             return true
         }
         // Gamepad A / B work as OK / Back everywhere the system handles keys (Home, Settings, dialogs, keyboard).

@@ -150,6 +150,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             })
         }
 
+        NavKeysCard()
+
         Text("Keypad mapping", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

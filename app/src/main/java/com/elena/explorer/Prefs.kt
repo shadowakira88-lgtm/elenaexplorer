@@ -133,6 +133,16 @@ object Prefs {
             sp.edit().putInt("keymap_v", v).apply()
         }
 
+    fun navKey(name: String): Int = sp.getInt("nkey_$name", 0)
+
+    fun setNavKey(name: String, code: Int) {
+        sp.edit().putInt("nkey_$name", code).apply()
+    }
+
+    fun clearNavKey(name: String) {
+        sp.edit().remove("nkey_$name").apply()
+    }
+
     fun setSharing(v: Boolean) {
         sp.edit().putBoolean("sharing", v).apply()
         sharing.value = v

@@ -72,6 +72,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
     val tick by UiBus.resume.collectAsState()
     val hasAll = remember(tick) { Perm.hasAllFiles() }
     var showHelp by remember { mutableStateOf(false) }
+    var keypadWizard by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Peer?>(null) }
     var online by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var pingTick by remember { mutableStateOf(0) }
@@ -114,6 +115,15 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 }
                 Switch(checked = vr.on, onCheckedChange = { Prefs.setVr(vr.copy(on = it)) })
             }
+        }
+
+        SectionCard("Keypad") {
+            Text(
+                "Teach the app your keypad: press the keys you want for Up, Down, Left, Right, OK, Back and Menu. " +
+                    "After that the whole app (Home, Settings, dialogs, keyboard, explorer) works with those keys.",
+                fontSize = 13.sp,
+            )
+            Button(onClick = { keypadWizard = true }) { Text("Set up my keypad") }
         }
 
         if (!hasAll) {
@@ -229,6 +239,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
     }
+
+    if (keypadWizard) NavWizard { keypadWizard = false }
 
     if (showHelp) {
         AlertDialog(
