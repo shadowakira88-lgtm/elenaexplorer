@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,11 +125,17 @@ class MainActivity : ComponentActivity() {
 fun Root() {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val goHome = { screen = Screen.Home }
-    when (screen) {
-        is Screen.Home -> HomeScreen(go = { screen = it })
-        is Screen.Explorer -> ExplorerScreen(onBack = goHome)
-        is Screen.Settings -> SettingsScreen(onBack = goHome)
-        is Screen.MyCode -> MyCodeScreen(onBack = goHome)
-        is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+    androidx.compose.material3.Surface(
+        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+    ) {
+        when (screen) {
+            is Screen.Home -> HomeScreen(go = { screen = it })
+            is Screen.Explorer -> ExplorerScreen(onBack = goHome)
+            is Screen.Settings -> SettingsScreen(onBack = goHome)
+            is Screen.MyCode -> MyCodeScreen(onBack = goHome)
+            is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+
     }
 }
