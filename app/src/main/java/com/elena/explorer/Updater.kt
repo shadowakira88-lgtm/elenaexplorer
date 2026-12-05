@@ -11,15 +11,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Checks the GitHub release for a newer build, downloads it and hands it to the system installer. */
 object Updater {
-    private const val API = "https://api.github.com/repos/shadowakira88-lgtm/elenaexplorer/releases/latest"
-
     data class Info(val code: Int, val name: String, val url: String, val size: Long)
 
     data class UState(
@@ -55,21 +52,21 @@ object Updater {
         }
     }
 
+    /**
+     * Reads the newest release tag from the web redirect of /releases/latest. The GitHub API is not
+     * used because its anonymous limit is shared per IP and mobile networks hit HTTP 403 quickly.
+     */
     private fun fetch(): Info {
-        val req = Request.Builder().url(API).header("Accept", "application/vnd.github+json").build()
-        http.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-            val j = JSONObject(r.body?.string() ?: "{}")
-            val tag = j.getString("tag_name")
+        val client = http.newBuilder().followRedirects(false).build()
+        val req = Request.Builder().url("https://github.com/shadowakira88-lgtm/elenaexplorer/releases/latest").build()
+        client.newCall(req).execute().use { r ->
+            val loc = r.header("Location") ?: throw IOException("HTTP ${r.code}")
+            val tag = loc.trimEnd('/').substringAfterLast('/')
             val code = tag.substringAfterLast('.').toIntOrNull() ?: throw IOException("Bad version tag $tag")
-            val assets = j.getJSONArray("assets")
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) {
-                    return Info(code, tag.removePrefix("v"), a.getString("browser_download_url"), a.optLong("size"))
-                }
-            }
-            throw IOException("Release has no APK")
+            return Info(
+                code, tag.removePrefix("v"),
+                "https://github.com/shadowakira88-lgtm/elenaexplorer/releases/download/$tag/ElenaExplorer.apk", 0,
+            )
         }
     }
 
