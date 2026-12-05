@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -190,6 +191,7 @@ sealed class Dlg {
     class FileMenu(val pane: PaneState, val e: FEntry) : Dlg()
     class Info(val src: FileSource, val e: FEntry) : Dlg()
     class Devices(val pane: PaneState) : Dlg()
+    class Actions(val pane: PaneState) : Dlg()
 }
 
 private fun startTransfer(src: FileSource, list: List<FEntry>, dstPane: PaneState, move: Boolean, onDlg: (Dlg) -> Unit) {
@@ -265,7 +267,7 @@ private fun iconFor(e: FEntry): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplorerScreen(onBack: () -> Unit) {
+fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val ctx = LocalContext.current
     val a = Panes.a
     val b = Panes.b
@@ -316,6 +318,7 @@ fun ExplorerScreen(onBack: () -> Unit) {
             Act.SELECT_ALL -> pane.selected = pane.entries.map { it.path }.toSet()
             Act.SWITCH_PANE -> active = 1 - active
             Act.SWITCH_DEVICE -> dlg = Dlg.Devices(pane)
+            Act.MENU -> dlg = Dlg.Actions(pane)
             Act.TOGGLE_PANES -> dual = !dual
             Act.COPY -> if (targets.isNotEmpty()) {
                 Clip.set(pane.source, targets, false)
@@ -405,6 +408,7 @@ fun ExplorerScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            KeyLegend()
         }
     }
 
@@ -461,6 +465,67 @@ fun ExplorerScreen(onBack: () -> Unit) {
             },
         )
         is Dlg.Devices -> DevicePicker(d.pane) { dlg = null }
+        is Dlg.Actions -> {
+            val pane = d.pane
+            val list = if (pane.path == null) emptyList() else sortEntries(pane.entries, sortBy)
+            val cur = list.getOrNull(pane.cursor)
+            val hasSel = pane.selected.isNotEmpty()
+            val doAct = { a: Act ->
+                dlg = null
+                runAct(a)
+            }
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = {
+                    Text(
+                        if (hasSel) "${pane.selected.size} selected" else (cur?.name ?: "Actions"),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (cur != null || pane.path == null) FocusRow({ doAct(Act.OPEN) }) { Text("Open") }
+                        if (cur != null) FocusRow({ doAct(Act.SELECT) }) { Text("Select / unselect") }
+                        FocusRow({ doAct(Act.SELECT_ALL) }) { Text("Select all") }
+                        if (cur != null || hasSel) {
+                            FocusRow({ doAct(Act.COPY) }) { Text("Copy") }
+                            FocusRow({ doAct(Act.CUT) }) { Text("Cut") }
+                        }
+                        if (Clip.items.isNotEmpty() && pane.path != null) {
+                            FocusRow({ doAct(Act.PASTE) }) { Text("Paste here (${Clip.items.size})") }
+                        }
+                        if (cur != null || hasSel) {
+                            FocusRow({ doAct(Act.COPY_OTHER) }) { Text("Copy to other pane") }
+                            FocusRow({ doAct(Act.MOVE_OTHER) }) { Text("Move to other pane") }
+                        }
+                        if (cur != null) FocusRow({ doAct(Act.RENAME) }) { Text("Rename") }
+                        if (cur != null || hasSel) {
+                            FocusRow({ doAct(Act.DELETE) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }
+                        if (pane.path != null) FocusRow({ doAct(Act.NEW_FOLDER) }) { Text("New folder") }
+                        FocusRow({ doAct(Act.REFRESH) }) { Text("Refresh") }
+                        FocusRow({ doAct(Act.SWITCH_DEVICE) }) { Text("Switch device") }
+                        FocusRow({ doAct(Act.SWITCH_PANE) }) { Text("Go to the other pane") }
+                        FocusRow({ doAct(Act.TOGGLE_PANES) }) { Text(if (dual) "Show 1 pane" else "Show 2 panes") }
+                        FocusRow({
+                            val v = SortBy.values()
+                            sortBy = v[(sortBy.ordinal + 1) % v.size]
+                            dlg = null
+                        }) { Text("Sort by: ${sortBy.label} (tap to change)") }
+                        FocusRow({
+                            dlg = null
+                            onSettings()
+                        }) { Text("Settings") }
+                        FocusRow({
+                            dlg = null
+                            onBack()
+                        }) { Text("Back to home screen") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
+            )
+        }
         is Dlg.Delete -> AlertDialog(
             onDismissRequest = { dlg = null },
             title = { Text("Delete ${d.list.size} item(s)?") },

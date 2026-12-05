@@ -9,7 +9,8 @@ import org.json.JSONObject
 enum class Act(val label: String) {
     CURSOR_UP("Move cursor up"),
     CURSOR_DOWN("Move cursor down"),
-    OPEN("Open folder / file"),
+    OPEN("Open folder / file (hold = actions menu)"),
+    MENU("Actions menu (copy, cut, rename, delete...)"),
     GO_UP("Go to parent folder"),
     SELECT("Select / unselect item"),
     SELECT_ALL("Select all"),
@@ -43,6 +44,9 @@ object KeyMap {
         KeyEvent.KEYCODE_BUTTON_X to Act.SELECT,
         KeyEvent.KEYCODE_BUTTON_Y to Act.PASTE,
         KeyEvent.KEYCODE_BUTTON_L2 to Act.SWITCH_DEVICE,
+        KeyEvent.KEYCODE_MENU to Act.MENU,
+        KeyEvent.KEYCODE_BUTTON_MODE to Act.MENU,
+        KeyEvent.KEYCODE_BUTTON_THUMBR to Act.MENU,
         KeyEvent.KEYCODE_BUTTON_L1 to Act.COPY,
         KeyEvent.KEYCODE_BUTTON_R1 to Act.CUT,
         KeyEvent.KEYCODE_BUTTON_SELECT to Act.DELETE,
@@ -52,22 +56,40 @@ object KeyMap {
     fun load() {
         enabled.value = Prefs.keypadOn
         val s = Prefs.keymapJson
-        map.value = if (s == null) defaults() else try {
+        var m: Map<Int, Act> = if (s == null) defaults() else try {
             val j = JSONObject(s)
             val out = HashMap<Int, Act>()
-            for (k in j.keys()) {
+            for (key in j.keys()) {
                 val a = try {
-                    Act.valueOf(j.getString(k))
+                    Act.valueOf(j.getString(key))
                 } catch (e: Exception) {
                     null
                 }
-                val code = k.toIntOrNull()
+                val code = key.toIntOrNull()
                 if (a != null && code != null) out[code] = a
             }
             out
         } catch (e: Exception) {
             defaults()
         }
+        // Older saved maps do not know the newer actions: give them their default keys once.
+        if (Prefs.keymapVer < 2) {
+            val out = LinkedHashMap(m)
+            val d = defaults()
+            for (act in listOf(Act.MENU, Act.SWITCH_DEVICE)) {
+                if (out.values.none { it == act }) {
+                    d.filterValues { it == act }.keys.forEach { code -> if (code !in out) out[code] = act }
+                }
+            }
+            m = out
+            if (s != null) {
+                val j = JSONObject()
+                for ((code, act) in m) j.put(code.toString(), act.name)
+                Prefs.keymapJson = j.toString()
+            }
+            Prefs.keymapVer = 2
+        }
+        map.value = m
     }
 
     private fun save(m: Map<Int, Act>) {
@@ -122,11 +144,66 @@ object KeyBus {
     /** Becomes true once a mapped key was used, so the cursor highlight only shows for keypad users. */
     val used = MutableStateFlow(false)
 
-    fun handle(code: Int): Boolean {
-        if (!KeyMap.enabled.value || !explorerActive || blocked) return false
+    private var pendingOpen = -1
+
+    private fun active() = KeyMap.enabled.value && explorerActive && !blocked
+
+    /**
+     * A key went down. The OPEN key waits for the key to come up: a short press opens, holding it
+     * (the first key repeat) opens the actions menu instead - so a keypad with only D-pad + OK can do everything.
+     */
+    fun handleDown(code: Int, repeat: Int): Boolean {
+        if (!active()) {
+            pendingOpen = -1
+            return false
+        }
+        val act = KeyMap.map.value[code] ?: return false
+        used.value = true
+        if (act == Act.OPEN) {
+            if (repeat == 0) {
+                pendingOpen = code
+            } else if (repeat == 1 && pendingOpen == code) {
+                pendingOpen = -1
+                events.tryEmit(Act.MENU)
+            }
+            return true
+        }
+        events.tryEmit(act)
+        return true
+    }
+
+    fun handleUp(code: Int): Boolean {
+        if (pendingOpen == code) {
+            pendingOpen = -1
+            if (active()) events.tryEmit(Act.OPEN)
+            return true
+        }
+        return false
+    }
+
+    /** A direction that came from a stick / hat (no key-up): act immediately. */
+    fun press(code: Int): Boolean {
+        if (!active()) return false
         val act = KeyMap.map.value[code] ?: return false
         used.value = true
         events.tryEmit(act)
         return true
+    }
+}
+
+/** Moves the on-screen focus (Home, Settings, dialogs, keyboard) for sticks / hats. */
+object UiNav {
+    @Volatile
+    var focus: androidx.compose.ui.focus.FocusManager? = null
+
+    fun move(code: Int) {
+        val f = focus ?: return
+        val d = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> androidx.compose.ui.focus.FocusDirection.Up
+            KeyEvent.KEYCODE_DPAD_DOWN -> androidx.compose.ui.focus.FocusDirection.Down
+            KeyEvent.KEYCODE_DPAD_LEFT -> androidx.compose.ui.focus.FocusDirection.Left
+            else -> androidx.compose.ui.focus.FocusDirection.Right
+        }
+        if (!f.moveFocus(d)) f.moveFocus(androidx.compose.ui.focus.FocusDirection.Next)
     }
 }

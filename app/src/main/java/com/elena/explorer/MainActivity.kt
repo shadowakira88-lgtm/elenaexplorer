@@ -28,6 +28,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,14 +127,91 @@ class MainActivity : ComponentActivity() {
         setContent { ElenaTheme { Root() } }
     }
 
-    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
-        val cap = KeyBus.capture
-        if (cap != null) {
-            if (e.action == android.view.KeyEvent.ACTION_DOWN && e.repeatCount == 0) cap(e.keyCode)
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var axisKey = 0
+    private var lastDpadAt = 0L
+    private val axisRepeater = object : Runnable {
+        override fun run() {
+            if (axisKey != 0) {
+                navFromAxis(axisKey)
+                uiHandler.postDelayed(this, 120)
+            }
+        }
+    }
+
+    private fun navFromAxis(code: Int) {
+        if (android.os.SystemClock.uptimeMillis() - lastDpadAt < 400) return
+        if (!KeyBus.press(code)) UiNav.move(code)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if ((ev.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK && ev.action == MotionEvent.ACTION_MOVE) {
+            var dx = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
+            var dy = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            if (dx == 0f && dy == 0f) {
+                dx = ev.getAxisValue(MotionEvent.AXIS_X)
+                dy = ev.getAxisValue(MotionEvent.AXIS_Y)
+            }
+            val code = when {
+                Math.abs(dy) >= Math.abs(dx) && dy < -0.6f -> KeyEvent.KEYCODE_DPAD_UP
+                Math.abs(dy) >= Math.abs(dx) && dy > 0.6f -> KeyEvent.KEYCODE_DPAD_DOWN
+                dx < -0.6f -> KeyEvent.KEYCODE_DPAD_LEFT
+                dx > 0.6f -> KeyEvent.KEYCODE_DPAD_RIGHT
+                else -> 0
+            }
+            if (code != axisKey) {
+                axisKey = code
+                uiHandler.removeCallbacks(axisRepeater)
+                if (code != 0) {
+                    KeyBus.used.value = true
+                    navFromAxis(code)
+                    uiHandler.postDelayed(axisRepeater, 350)
+                }
+            }
             return true
         }
-        if (e.action == android.view.KeyEvent.ACTION_DOWN && KeyBus.handle(e.keyCode)) return true
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val cap = KeyBus.capture
+        if (cap != null) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) cap(e.keyCode)
+            return true
+        }
+        val c = e.keyCode
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (c in 19..23 || c in 96..110 || c == KeyEvent.KEYCODE_ENTER) KeyBus.used.value = true
+            if (c in 19..22) lastDpadAt = android.os.SystemClock.uptimeMillis()
+            if (KeyBus.handleDown(c, e.repeatCount)) return true
+        } else if (e.action == KeyEvent.ACTION_UP && KeyBus.handleUp(c)) {
+            return true
+        }
+        // Gamepad A / B work as OK / Back everywhere the system handles keys (Home, Settings, dialogs, keyboard).
+        if (c == KeyEvent.KEYCODE_BUTTON_A) {
+            return super.dispatchKeyEvent(
+                KeyEvent(e.downTime, e.eventTime, e.action, KeyEvent.KEYCODE_DPAD_CENTER, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source),
+            )
+        }
+        if (c == KeyEvent.KEYCODE_BUTTON_B) {
+            if (e.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
         return super.dispatchKeyEvent(e)
+    }
+
+    private fun hasExternalKeys(): Boolean = try {
+        InputDevice.getDeviceIds().any { id ->
+            val d = InputDevice.getDevice(id) ?: return@any false
+            if (d.isVirtual) return@any false
+            val s = d.sources
+            (s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (s and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
+                (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                ((s and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        }
+    } catch (e: Exception) {
+        false
     }
 
     override fun onStart() {
@@ -136,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (hasExternalKeys()) KeyBus.used.value = true
         UiBus.resume.value = UiBus.resume.value + 1
     }
 }
@@ -162,10 +253,23 @@ fun Root() {
     val vr by Prefs.vr.collectAsState()
     val host = remember { OverlayHost() }
     val ctx = LocalContext.current
+    val fm = LocalFocusManager.current
+    SideEffect { UiNav.focus = fm }
+    val startFocus = remember { FocusRequester() }
+    LaunchedEffect(screen) {
+        if (screen !is Screen.Explorer) {
+            delay(250)
+            try {
+                startFocus.requestFocus()
+            } catch (e: Exception) {
+                fm.moveFocus(FocusDirection.Next)
+            }
+        }
+    }
     LaunchedEffect(vr.on) { applyVrWindow(ctx, vr.on) }
     CompositionLocalProvider(LocalOverlayHost provides host) {
         val body: @Composable () -> Unit = {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
                 androidx.compose.material3.Surface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -173,12 +277,14 @@ fun Root() {
                     color = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
                 ) {
-                    when (screen) {
-                        is Screen.Home -> HomeScreen(go = { screen = it })
-                        is Screen.Explorer -> ExplorerScreen(onBack = goHome)
-                        is Screen.Settings -> SettingsScreen(onBack = goHome)
-                        is Screen.MyCode -> MyCodeScreen(onBack = goHome)
-                        is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+                    Box(Modifier.fillMaxSize().focusRequester(startFocus).focusGroup()) {
+                        when (screen) {
+                            is Screen.Home -> HomeScreen(go = { screen = it })
+                            is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings })
+                            is Screen.Settings -> SettingsScreen(onBack = goHome)
+                            is Screen.MyCode -> MyCodeScreen(onBack = goHome)
+                            is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+                        }
                     }
                 }
                 OverlayLayers()

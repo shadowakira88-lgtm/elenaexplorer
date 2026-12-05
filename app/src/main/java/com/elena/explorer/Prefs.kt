@@ -127,6 +127,12 @@ object Prefs {
             sp.edit().putString("keymap", v).apply()
         }
 
+    var keymapVer: Int
+        get() = sp.getInt("keymap_v", 1)
+        set(v) {
+            sp.edit().putInt("keymap_v", v).apply()
+        }
+
     fun setSharing(v: Boolean) {
         sp.edit().putBoolean("sharing", v).apply()
         sharing.value = v
