@@ -24,17 +24,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -193,6 +189,7 @@ sealed class Dlg {
 
     class FileMenu(val pane: PaneState, val e: FEntry) : Dlg()
     class Info(val src: FileSource, val e: FEntry) : Dlg()
+    class Devices(val pane: PaneState) : Dlg()
 }
 
 private fun startTransfer(src: FileSource, list: List<FEntry>, dstPane: PaneState, move: Boolean, onDlg: (Dlg) -> Unit) {
@@ -318,6 +315,7 @@ fun ExplorerScreen(onBack: () -> Unit) {
             }
             Act.SELECT_ALL -> pane.selected = pane.entries.map { it.path }.toSet()
             Act.SWITCH_PANE -> active = 1 - active
+            Act.SWITCH_DEVICE -> dlg = Dlg.Devices(pane)
             Act.TOGGLE_PANES -> dual = !dual
             Act.COPY -> if (targets.isNotEmpty()) {
                 Clip.set(pane.source, targets, false)
@@ -351,7 +349,6 @@ fun ExplorerScreen(onBack: () -> Unit) {
         KeyBus.explorerActive = true
         onDispose { KeyBus.explorerActive = false }
     }
-    SideEffect { KeyBus.blocked = dlg != null || sortMenu }
     LaunchedEffect(Unit) { KeyBus.events.collect { runAct(it) } }
 
     val activePane = if (active == 0) a else b
@@ -413,66 +410,57 @@ fun ExplorerScreen(onBack: () -> Unit) {
 
     when (val d = dlg) {
         null -> {}
-        is Dlg.Rename -> {
-            var nm by remember(d) { mutableStateOf(d.e.name) }
-            AlertDialog(
-                onDismissRequest = { dlg = null },
-                title = { Text("Rename") },
-                text = { OutlinedTextField(value = nm, onValueChange = { nm = it }, singleLine = true) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val newName = nm.trim()
-                        dlg = null
-                        if (newName.isEmpty() || newName.contains('/')) {
-                            toast("Invalid name")
-                        } else if (newName != d.e.name) {
-                            val parent = parentOf(d.e.path)
-                            if (parent != null) {
-                                appScope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            d.pane.source.rename(d.e.path, joinPath(parent, newName))
-                                        }
-                                        d.pane.refresh()
-                                    } catch (ex: Exception) {
-                                        toast(ex.message ?: "Rename failed")
-                                    }
+        is Dlg.Rename -> TextPrompt(
+            title = { Text("Rename") },
+            initial = d.e.name,
+            confirmLabel = "Rename",
+            onDismiss = { dlg = null },
+            onConfirm = { nm ->
+                val newName = nm.trim()
+                dlg = null
+                if (newName.isEmpty() || newName.contains('/')) {
+                    toast("Invalid name")
+                } else if (newName != d.e.name) {
+                    val parent = parentOf(d.e.path)
+                    if (parent != null) {
+                        appScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    d.pane.source.rename(d.e.path, joinPath(parent, newName))
                                 }
+                                d.pane.refresh()
+                            } catch (ex: Exception) {
+                                toast(ex.message ?: "Rename failed")
                             }
                         }
-                    }) { Text("Rename") }
-                },
-                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
-            )
-        }
-        is Dlg.NewFolder -> {
-            var nm by remember(d) { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dlg = null },
-                title = { Text("New folder") },
-                text = { OutlinedTextField(value = nm, onValueChange = { nm = it }, singleLine = true, label = { Text("Name") }) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val newName = nm.trim()
-                        val dir = d.pane.path
-                        dlg = null
-                        if (newName.isEmpty() || newName.contains('/') || dir == null) {
-                            toast("Invalid name")
-                        } else {
-                            appScope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { d.pane.source.mkdir(joinPath(dir, newName)) }
-                                    d.pane.refresh()
-                                } catch (ex: Exception) {
-                                    toast(ex.message ?: "Could not create folder")
-                                }
-                            }
+                    }
+                }
+            },
+        )
+        is Dlg.NewFolder -> TextPrompt(
+            title = { Text("New folder name") },
+            initial = "",
+            confirmLabel = "Create",
+            onDismiss = { dlg = null },
+            onConfirm = { nm ->
+                val newName = nm.trim()
+                val dir = d.pane.path
+                dlg = null
+                if (newName.isEmpty() || newName.contains('/') || dir == null) {
+                    toast("Invalid name")
+                } else {
+                    appScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { d.pane.source.mkdir(joinPath(dir, newName)) }
+                            d.pane.refresh()
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not create folder")
                         }
-                    }) { Text("Create") }
-                },
-                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
-            )
-        }
+                    }
+                }
+            },
+        )
+        is Dlg.Devices -> DevicePicker(d.pane) { dlg = null }
         is Dlg.Delete -> AlertDialog(
             onDismissRequest = { dlg = null },
             title = { Text("Delete ${d.list.size} item(s)?") },

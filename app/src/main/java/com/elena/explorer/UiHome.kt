@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,6 +68,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
     val clients by ServerState.clients.collectAsState()
     val err by ServerState.error.collectAsState()
     val peers by Prefs.peers.collectAsState()
+    val vr by Prefs.vr.collectAsState()
     val tick by UiBus.resume.collectAsState()
     val hasAll = remember(tick) { Perm.hasAllFiles() }
     var showHelp by remember { mutableStateOf(false) }
@@ -103,7 +103,18 @@ fun HomeScreen(go: (Screen) -> Unit) {
     ) {
         Text("Elena Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
 
-        UpdateCard()
+        SectionCard("VR mode") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (vr.on) "VR mode is ON" else "VR mode is OFF", fontWeight = FontWeight.Bold)
+                    Text(
+                        "ON: the screen turns horizontal and the app is shown twice side by side (left mirrors right) for VR goggles. Fine-tune it in Settings.",
+                        fontSize = 13.sp,
+                    )
+                }
+                Switch(checked = vr.on, onCheckedChange = { Prefs.setVr(vr.copy(on = it)) })
+            }
+        }
 
         if (!hasAll) {
             SectionCard("Permission needed") {

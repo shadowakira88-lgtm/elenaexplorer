@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +70,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         Row { TextButton(onClick = onBack) { Text("< Back") } }
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         UpdateCard()
+        VrSettingsCard()
 
         OutlinedTextField(
             value = name,
@@ -90,6 +89,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onValueChange = { v -> port = v.filter { it.isDigit() }.take(5) },
                 label = { Text("Port (1024-65535)") },
                 singleLine = true,
+                numeric = true,
                 modifier = Modifier.weight(1f),
             )
             Button(onClick = {

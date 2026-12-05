@@ -1,10 +1,16 @@
 package com.elena.explorer
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleAlpha
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ElenaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -21,6 +27,12 @@ fun ElenaTheme(content: @Composable () -> Unit) {
             outline = Color(0xFF3C5270),
             error = Color(0xFFFF8A80),
         ),
-        content = content,
-    )
+    ) {
+        // Make the focus highlight strong, so keypad / D-pad users can see where they are.
+        CompositionLocalProvider(
+            LocalRippleConfiguration provides RippleConfiguration(
+                rippleAlpha = RippleAlpha(draggedAlpha = 0.3f, focusedAlpha = 0.5f, hoveredAlpha = 0.2f, pressedAlpha = 0.3f),
+            ),
+        ) { content() }
+    }
 }

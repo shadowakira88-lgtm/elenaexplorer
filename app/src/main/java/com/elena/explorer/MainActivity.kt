@@ -18,6 +18,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
 object UiBus {
@@ -128,21 +140,52 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun applyVrWindow(ctx: Context, on: Boolean) {
+    val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.firstOrNull { it is Activity } as? Activity ?: return
+    act.requestedOrientation =
+        if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    val c = WindowInsetsControllerCompat(act.window, act.window.decorView)
+    if (on) {
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        c.hide(WindowInsetsCompat.Type.systemBars())
+        act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+        c.show(WindowInsetsCompat.Type.systemBars())
+        act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+}
+
 @Composable
 fun Root() {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val goHome = { screen = Screen.Home }
-    androidx.compose.material3.Surface(
-        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-        color = androidx.compose.material3.MaterialTheme.colorScheme.background,
-        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
-    ) {
-        when (screen) {
-            is Screen.Home -> HomeScreen(go = { screen = it })
-            is Screen.Explorer -> ExplorerScreen(onBack = goHome)
-            is Screen.Settings -> SettingsScreen(onBack = goHome)
-            is Screen.MyCode -> MyCodeScreen(onBack = goHome)
-            is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+    val vr by Prefs.vr.collectAsState()
+    val host = remember { OverlayHost() }
+    val ctx = LocalContext.current
+    LaunchedEffect(vr.on) { applyVrWindow(ctx, vr.on) }
+    CompositionLocalProvider(LocalOverlayHost provides host) {
+        val body: @Composable () -> Unit = {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties { canFocus = host.layers.isEmpty() },
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground,
+                ) {
+                    when (screen) {
+                        is Screen.Home -> HomeScreen(go = { screen = it })
+                        is Screen.Explorer -> ExplorerScreen(onBack = goHome)
+                        is Screen.Settings -> SettingsScreen(onBack = goHome)
+                        is Screen.MyCode -> MyCodeScreen(onBack = goHome)
+                        is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+                    }
+                }
+                OverlayLayers()
+                ToastLayer()
+                OverlayKeySync()
+            }
         }
+        if (vr.on) VrFrame(body) else body()
     }
 }

@@ -10,8 +10,43 @@ import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.UUID
 
+/** VR goggles view: the app is shown twice side by side in landscape (left mirrors right). */
+data class VrCfg(
+    val on: Boolean = false,
+    /** Height of each view as % of the screen height. */
+    val size: Int = 90,
+    /** Width of each view as % of its height (56 = 9:16). */
+    val width: Int = 56,
+    /** Content zoom in %. */
+    val zoom: Int = 100,
+    /** dp; positive moves the two views closer to the centre. */
+    val eye: Int = 0,
+    /** dp; moves both views up (negative) or down (positive). */
+    val y: Int = 0,
+    val border: Boolean = true,
+)
+
 object Prefs {
     private lateinit var sp: SharedPreferences
+
+    val vr = MutableStateFlow(VrCfg())
+
+    fun setVr(c: VrCfg) {
+        sp.edit()
+            .putBoolean("vr_on", c.on).putInt("vr_size", c.size).putInt("vr_width", c.width)
+            .putInt("vr_zoom", c.zoom).putInt("vr_eye", c.eye).putInt("vr_y", c.y)
+            .putBoolean("vr_border", c.border).apply()
+        vr.value = c
+    }
+
+    private fun loadVr(): VrCfg {
+        val d = VrCfg()
+        return VrCfg(
+            sp.getBoolean("vr_on", d.on), sp.getInt("vr_size", d.size), sp.getInt("vr_width", d.width),
+            sp.getInt("vr_zoom", d.zoom), sp.getInt("vr_eye", d.eye), sp.getInt("vr_y", d.y),
+            sp.getBoolean("vr_border", d.border),
+        )
+    }
 
     /** Whether the user wants this phone to be reachable by other phones. */
     val sharing = MutableStateFlow(false)
@@ -21,6 +56,7 @@ object Prefs {
         sp = c.getSharedPreferences("elena_explorer", Context.MODE_PRIVATE)
         sharing.value = sp.getBoolean("sharing", false)
         peers.value = loadPeers()
+        vr.value = loadVr()
     }
 
     val deviceId: String

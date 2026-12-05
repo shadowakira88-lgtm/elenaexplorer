@@ -1,9 +1,11 @@
 package com.elena.explorer
 
-import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -12,8 +14,23 @@ import java.util.Locale
 
 val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+/** Short messages are drawn inside the app (so they also show inside the VR view). */
+object Toasts {
+    val msg = MutableStateFlow<String?>(null)
+    private var job: Job? = null
+
+    fun show(m: String) {
+        msg.value = m
+        job?.cancel()
+        job = appScope.launch {
+            delay(2500)
+            msg.value = null
+        }
+    }
+}
+
 fun toast(msg: String) {
-    appScope.launch { Toast.makeText(App.instance, msg, Toast.LENGTH_SHORT).show() }
+    appScope.launch { Toasts.show(msg) }
 }
 
 fun fmtSize(b: Long): String {
