@@ -82,7 +82,11 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () ->
     }
     Overlay {
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-            if (isVideo) key(e.path) { VideoPane(src, e, onOther = { openFile(ctx, src, e) }) }
+            if (isVideo) key(e.path) {
+                var vlc by remember(e.path) { mutableStateOf(false) }
+                if (vlc) VlcPane(src, e, onOther = { openFile(ctx, src, e) })
+                else VideoPane(src, e, onOther = { openFile(ctx, src, e) }, onVlc = { vlc = true })
+            }
             else ImagePane(src, e, zoom)
 
             // top bar
@@ -122,7 +126,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () ->
 }
 
 @Composable
-private fun VBtn(label: String, onClick: () -> Unit, big: Boolean = false) {
+internal fun VBtn(label: String, onClick: () -> Unit, big: Boolean = false) {
     Box(
         Modifier
             .size(if (big) 54.dp else 44.dp)
@@ -260,7 +264,7 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
-private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
+private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit, onVlc: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(e.path) { mutableStateOf<String?>(null) }
     val player by produceState<ExoPlayer?>(null, e.path) {
@@ -322,7 +326,12 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
             }
 
             override fun onPlayerError(er: PlaybackException) {
-                error = "Cannot play this video (${er.errorCodeName})"
+                val net = er.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    er.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                if (!net) {
+                    toast("Switching to VLC engine…")
+                    onVlc()
+                } else error = "Cannot play this video (${er.errorCodeName})"
             }
         })
         while (true) {
@@ -418,6 +427,25 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
                     VBtn("⏪", { p?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
                     VBtn(if (playing) "⏸" else "▶", { p?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } }, big = true)
                     VBtn("⏩", { p?.let { it.seekTo(it.currentPosition + 10_000) } })
+                    VBtn("Audio", {
+                        val pl = p
+                        if (pl != null) {
+                            val list = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
+                            for (g in pl.currentTracks.groups) if (g.type == androidx.media3.common.C.TRACK_TYPE_AUDIO) for (i in 0 until g.length) list.add(g to i)
+                            if (list.size <= 1) {
+                                toast(if (list.isEmpty()) "No audio track — opening VLC" else "Only 1 audio track found — trying VLC")
+                                onVlc()
+                            } else {
+                                val cur = list.indexOfFirst { it.first.isTrackSelected(it.second) }
+                                val n = list[(cur + 1) % list.size]
+                                pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
+                                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(n.first.mediaTrackGroup, n.second)).build()
+                                val f = n.first.getTrackFormat(n.second)
+                                toast("Audio ${list.indexOf(n) + 1}/${list.size}: " + (f.label ?: f.language ?: "track"))
+                            }
+                        }
+                    })
+                    VBtn("VLC", onVlc)
                 }
                 Box(Modifier.size(1.dp))
             }

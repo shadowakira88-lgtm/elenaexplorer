@@ -54,6 +54,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            pickFirsts += listOf("**/libc++_shared.so")
+            useLegacyPackaging = true
+        }
     }
     lint {
         abortOnError = false
@@ -77,5 +81,6 @@ dependencies {
     // FFmpeg audio decoders (AC3 / E-AC3 / DTS / TrueHD ...), same as ElenaKodi
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }
