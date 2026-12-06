@@ -342,7 +342,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun applyVrWindow(ctx: Context, on: Boolean) {
+private fun applyVrWindow(ctx: Context, vrOn: Boolean, fs: Boolean) {
+    val on = vrOn || fs
     val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.firstOrNull { it is Activity } as? Activity ?: return
     act.requestedOrientation =
         if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -368,7 +369,8 @@ fun Root() {
         delay(300)
         KNav.ensureCurrent()
     }
-    LaunchedEffect(vr.on) { applyVrWindow(ctx, vr.on) }
+    val fsVideo = VideoFs.on
+    LaunchedEffect(vr.on, fsVideo) { applyVrWindow(ctx, vr.on, fsVideo) }
     CompositionLocalProvider(LocalOverlayHost provides host) {
         val body: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {

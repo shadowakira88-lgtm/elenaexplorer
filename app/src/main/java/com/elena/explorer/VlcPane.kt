@@ -39,7 +39,6 @@ import okhttp3.Request
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -138,7 +137,7 @@ fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
     var dur by remember { mutableStateOf(0L) }
     var playing by remember { mutableStateOf(true) }
     var swipe by remember { mutableStateOf<String?>(null) }
-    val layout = remember(e.path) { VLCVideoLayout(ctx) }
+    val layout = remember(e.path) { android.view.TextureView(ctx) }
 
     DisposableEffect(e.path) {
         var lib: LibVLC? = null
@@ -155,7 +154,14 @@ fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
                         lib = l
                         val m = MediaPlayer(l)
                         p = m
-                        m.attachViews(layout, null, true, false)
+                        val vout = m.vlcVout
+                        vout.setVideoView(layout)
+                        vout.attachViews()
+                        layout.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                            if (r - l > 0 && b - t > 0) vout.setWindowSize(r - l, b - t)
+                        }
+                        if (layout.width > 0 && layout.height > 0) vout.setWindowSize(layout.width, layout.height)
+                        m.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
                         val media = Media(l, u)
                         media.setHWDecoderEnabled(true, false)
                         m.setMedia(media)
@@ -182,7 +188,7 @@ fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
             alive = false
             try {
                 p?.stop()
-                p?.detachViews()
+                p?.vlcVout?.detachViews()
                 p?.release()
                 lib?.release()
             } catch (t: Throwable) {

@@ -52,8 +52,10 @@ fun VrFrame(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
-        val panelH = hPx * cfg.size / 100f
-        val panelW = minOf(panelH * cfg.width / 100f, wPx / 2f - 2f)
+        val land = VideoFs.on
+        val panelH0 = hPx * cfg.size / 100f
+        val panelW = if (land) minOf(panelH0 * 16f / 9f, wPx / 2f - 2f) else minOf(panelH0 * cfg.width / 100f, wPx / 2f - 2f)
+        val panelH = if (land) panelW * 9f / 16f else panelH0
         val shift = with(outer) { cfg.eye.dp.toPx() }
         val offY = with(outer) { cfg.y.dp.toPx() }
         val top = ((hPx - panelH) / 2f + offY).roundToInt()
@@ -63,10 +65,10 @@ fun VrFrame(content: @Composable () -> Unit) {
         val wDp = with(outer) { panelW.toDp() }
         val hDp = with(outer) { panelH.toDp() }
         // Lay the app out as a normal ~360dp wide phone screen, then shrink it to the view (times zoom).
-        val k = panelW / (outer.density * 360f) * cfg.zoom / 100f
+        val k = panelW / (outer.density * (if (land) 640f else 360f)) * cfg.zoom / 100f
         val inner = Density(outer.density * k, outer.fontScale)
-        val portrait = remember(baseConfig) {
-            Configuration(baseConfig).apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        val portrait = remember(baseConfig, land) {
+            Configuration(baseConfig).apply { orientation = if (land) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT }
         }
 
         // Right: the live app.

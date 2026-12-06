@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** True while a video is shown full screen: the screen turns landscape (and in VR mode each eye gets a 16:9 view). */
+object VideoFs {
+    var on by mutableStateOf(false)
+}
+
 /** Full-screen picture / video viewer that floats above the explorer. Left / right arrows go to the next file. */
 @Composable
 fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () -> Unit) {
@@ -75,6 +81,10 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () ->
     val ctx = LocalContext.current
     val isVideo = Thumbs.kindOf(e.name) == 2
     val zoom = remember(idx) { Zoom() }
+    var fs by remember { mutableStateOf(true) }
+    val want = isVideo && fs
+    LaunchedEffect(want) { VideoFs.on = want }
+    DisposableEffect(Unit) { onDispose { VideoFs.on = false } }
     BackHandler { onClose() }
     LaunchedEffect(idx) {
         delay(250)
@@ -99,6 +109,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () ->
                     Text(e.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${idx + 1} / ${items.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
                 }
+                if (isVideo) VBtn(if (fs) "▭" else "⛶", { fs = !fs })
             }
             // previous / next
             if (idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
