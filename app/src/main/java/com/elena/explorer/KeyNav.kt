@@ -39,6 +39,7 @@ object KNav {
         var enabled = true
         var onClick: () -> Unit = {}
         var bring: suspend () -> Unit = {}
+        var onDir: ((Int) -> Boolean)? = null
     }
 
     private val items = ArrayList<Item>()
@@ -106,6 +107,7 @@ object KNav {
             select(first(c))
             return
         }
+        if (cur.onDir?.invoke(dir) == true) return
         val cx = cur.rect.center.x
         val cy = cur.rect.center.y
         var best: Item? = null
@@ -147,13 +149,15 @@ val LocalNavLayer = compositionLocalOf { 0 }
 
 /** Makes an element reachable with the keypad. Put it on buttons, switches, rows and keys. */
 @Composable
-fun Modifier.kpNav(onClick: () -> Unit, enabled: Boolean = true, shape: Shape = RoundedCornerShape(12.dp)): Modifier {
+fun Modifier.kpNav(onClick: () -> Unit, enabled: Boolean = true, shape: Shape = RoundedCornerShape(12.dp), onDir: ((Int) -> Boolean)? = null): Modifier {
     val layer = LocalNavLayer.current
     val item = remember { KNav.newItem() }
     val latest by rememberUpdatedState(onClick)
     item.layer = layer
     item.enabled = enabled
     item.onClick = { latest() }
+    val latestDir by rememberUpdatedState(onDir)
+    item.onDir = if (onDir == null) null else { d -> latestDir?.invoke(d) ?: false }
     val bring = remember { BringIntoViewRequester() }
     item.bring = { bring.bringIntoView() }
     DisposableEffect(item) {

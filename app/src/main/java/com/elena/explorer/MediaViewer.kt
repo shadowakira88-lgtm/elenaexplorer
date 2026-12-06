@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,7 +82,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () ->
     }
     Overlay {
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
-            if (isVideo) VideoPane(src, e, onOther = { openFile(ctx, src, e) })
+            if (isVideo) key(e.path) { VideoPane(src, e, onOther = { openFile(ctx, src, e) }) }
             else ImagePane(src, e, zoom)
 
             // top bar
@@ -302,6 +303,7 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
     var ratio by remember(p) { mutableFloatStateOf(16f / 9f) }
     var buffering by remember(p) { mutableStateOf(true) }
     var barW by remember { mutableStateOf(1) }
+    var swipe by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(p) {
         val pl = p ?: return@LaunchedEffect
@@ -334,6 +336,25 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
         Box(
             Modifier.weight(1f).fillMaxWidth().pointerInput(p) {
                 detectTapGestures { p?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() } }
+            }.pointerInput(p) {
+                var total = 0f
+                var base = 0L
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        total = 0f
+                        base = p?.currentPosition ?: 0L
+                    },
+                    onDragEnd = { swipe = null },
+                    onDragCancel = { swipe = null },
+                ) { _, dx ->
+                    total += dx
+                    val pl = p ?: return@detectHorizontalDragGestures
+                    // a swipe across the whole width = 2 minutes
+                    val delta = (total / size.width * 120_000f).toLong()
+                    val target = (base + delta).coerceIn(0L, if (pl.duration > 0) pl.duration else Long.MAX_VALUE)
+                    pl.seekTo(target)
+                    swipe = (if (delta >= 0) "+" else "-") + fmtTime(Math.abs(delta)) + "  >  " + fmtTime(target)
+                }
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -343,6 +364,7 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
                     modifier = Modifier.aspectRatio(ratio),
                 )
             }
+            swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) }
             val er = error
             if (er != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -360,6 +382,18 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
                     .fillMaxWidth()
                     .size(32.dp)
                     .onSizeChanged { barW = maxOf(1, it.width) }
+                    .kpNav(
+                        { p?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() } },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                        onDir = { d ->
+                            val pl = p
+                            if (pl != null && (d == 2 || d == 3)) {
+                                val step = if (d == 2) -10_000L else 10_000L
+                                pl.seekTo((pl.currentPosition + step).coerceIn(0L, if (pl.duration > 0) pl.duration else Long.MAX_VALUE))
+                                true
+                            } else false
+                        },
+                    )
                     .pointerInput(p) {
                         detectTapGestures { o -> p?.let { pl -> if (pl.duration > 0) pl.seekTo((pl.duration * (o.x / size.width)).toLong()) } }
                     }
@@ -380,6 +414,7 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(fmtTime(pos) + " / " + fmtTime(dur), color = Color.White, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    VBtn("⏹", { p?.let { it.pause(); it.seekTo(0) } })
                     VBtn("⏪", { p?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
                     VBtn(if (playing) "⏸" else "▶", { p?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } }, big = true)
                     VBtn("⏩", { p?.let { it.seekTo(it.currentPosition + 10_000) } })
