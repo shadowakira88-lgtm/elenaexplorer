@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
-import android.view.SurfaceView
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -339,7 +339,7 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
         ) {
             if (p != null) {
                 AndroidView(
-                    factory = { c -> SurfaceView(c).also { p.setVideoSurfaceView(it) } },
+                    factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
                     modifier = Modifier.aspectRatio(ratio),
                 )
             }
