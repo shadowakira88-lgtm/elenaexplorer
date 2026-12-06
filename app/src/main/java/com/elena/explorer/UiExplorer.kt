@@ -191,6 +191,7 @@ sealed class Dlg {
     ) : Dlg()
 
     class FileMenu(val pane: PaneState, val e: FEntry) : Dlg()
+    class Viewer(val src: FileSource, val items: List<FEntry>, val start: Int) : Dlg()
     class Info(val src: FileSource, val e: FEntry) : Dlg()
     class Devices(val pane: PaneState) : Dlg()
     class Actions(val pane: PaneState) : Dlg()
@@ -571,15 +572,25 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
             text = { Text(fmtSize(d.e.size) + "  " + fmtDate(d.e.mtime)) },
             confirmButton = {
                 Row {
+                    val media = sortEntries(d.pane.entries, sortBy).filter { !it.dir && Thumbs.kindOf(it.name) > 0 }
+                    val mi = media.indexOfFirst { it.path == d.e.path }
+                    if (mi >= 0) {
+                        TextButton(onClick = { dlg = Dlg.Viewer(d.pane.source, media, mi) }) { Text("View") }
+                    }
                     TextButton(onClick = {
-                        dlg = null
-                        openFile(ctx, d.pane.source, d.e)
+                        if (mi >= 0 && Thumbs.kindOf(d.e.name) == 2) {
+                            dlg = Dlg.Viewer(d.pane.source, media, mi)
+                        } else {
+                            dlg = null
+                            openFile(ctx, d.pane.source, d.e)
+                        }
                     }) { Text("Open") }
                     TextButton(onClick = { dlg = null; d.pane.toggle(d.e.path) }) { Text("Select") }
                 }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
         )
+        is Dlg.Viewer -> MediaViewer(d.src, d.items, d.start) { dlg = null }
         is Dlg.Info -> AlertDialog(
             onDismissRequest = { dlg = null },
             title = { Text(d.e.name) },

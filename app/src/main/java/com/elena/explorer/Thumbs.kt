@@ -17,7 +17,7 @@ import java.io.File
 object Thumbs {
     const val SIZE = 128
     private val IMG = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
-    private val VID = setOf("mp4", "mkv", "avi", "mov", "webm", "3gp")
+    private val VID = setOf("mp4", "mkv", "avi", "mov", "webm", "3gp", "m4v", "ts", "mts", "m2ts", "flv", "wmv", "mpg", "mpeg", "ogv", "3g2")
     private val cache = LruCache<String, ImageBitmap>(300)
     private val missing = HashSet<String>()
     private val gate = Semaphore(3)

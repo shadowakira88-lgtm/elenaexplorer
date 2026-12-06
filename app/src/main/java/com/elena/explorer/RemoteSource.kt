@@ -115,6 +115,13 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "copy", listOf("path" to from, "to" to to)).close()
     }
 
+    /** Direct address of a file on the other phone (for streaming video). */
+    fun mediaUrl(path: String): String = url(peer(), "get", listOf("path" to path)).toString()
+
+    fun httpClient() = Net.clientFor(peer())
+
+    fun tokenValue(): String = peer().token
+
     override fun thumb(path: String): ByteArray? {
         return try {
             exec("GET", "thumb", listOf("path" to path)).use { it.body?.bytes() }
