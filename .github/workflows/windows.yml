@@ -1,0 +1,42 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish windows/ShadowExplorer/ShadowExplorer.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o out 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item out/ShadowExplorer.exe ShadowExplorer.exe
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "win-${{ github.run_number }}" ShadowExplorer.exe `
+            --target "${{ github.sha }}" `
+            --title "Shadow Explorer for Windows ${{ github.run_number }}" `
+            --notes "Windows build #${{ github.run_number }}" `
+            --prerelease --latest=false

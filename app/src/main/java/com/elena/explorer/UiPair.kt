@@ -101,7 +101,7 @@ fun MyCodeScreen(onBack: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Elena Explorer code", code))
+                cm.setPrimaryClip(ClipData.newPlainText("Shadow Explorer code", code))
                 toast("Code copied")
             }) { Text("Copy code") }
             OutlinedButton(onClick = {

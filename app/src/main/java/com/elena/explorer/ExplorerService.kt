@@ -111,7 +111,7 @@ class ExplorerService : Service() {
                 b.setProgress(0, 0, true)
             }
         } else {
-            b.setContentTitle(if (sharing) "Sharing this phone" else "Elena Explorer")
+            b.setContentTitle(if (sharing) "Sharing this phone" else "Shadow Explorer")
             b.setContentText(
                 if (sharing) "Other paired phones can reach your files" else "Finishing up...",
             )

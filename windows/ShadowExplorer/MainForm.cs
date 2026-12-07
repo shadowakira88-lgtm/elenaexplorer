@@ -1,0 +1,333 @@
+using System.Diagnostics;
+using System.Drawing;
+
+namespace ShadowExplorer;
+
+public sealed class MainForm : Form
+{
+    private readonly DavServer _dav = new();
+    private readonly ListView _list = new();
+    private readonly Label _hint = new();
+    private readonly NotifyIcon _tray = new();
+    private readonly System.Windows.Forms.Timer _timer = new();
+    private bool _exiting;
+    private bool _refreshing;
+
+    public MainForm()
+    {
+        Text = "Shadow Explorer";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        ClientSize = new Size(760, 440);
+        MinimumSize = new Size(640, 360);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(11, 18, 32);
+        ForeColor = Color.White;
+        Font = new Font("Segoe UI", 10f);
+
+        var title = new Label
+        {
+            Text = "Shadow Explorer",
+            Font = new Font("Segoe UI Semibold", 20f),
+            ForeColor = Color.FromArgb(90, 168, 255),
+            AutoSize = true,
+            Location = new Point(16, 12),
+        };
+        var sub = new Label
+        {
+            Text = "Your paired phones. Press Explore to open a phone's files in Windows Explorer.",
+            ForeColor = Color.FromArgb(184, 196, 214),
+            AutoSize = true,
+            Location = new Point(18, 54),
+        };
+
+        _list.View = View.Details;
+        _list.FullRowSelect = true;
+        _list.MultiSelect = false;
+        _list.HideSelection = false;
+        _list.BackColor = Color.FromArgb(20, 30, 50);
+        _list.ForeColor = Color.White;
+        _list.BorderStyle = BorderStyle.None;
+        _list.Font = new Font("Segoe UI", 11f);
+        _list.Columns.Add("Phone", 220);
+        _list.Columns.Add("Status", 140);
+        _list.Columns.Add("Address", 300);
+        _list.Location = new Point(16, 84);
+        _list.Size = new Size(ClientSize.Width - 32, ClientSize.Height - 84 - 100);
+        _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        _list.DoubleClick += (_, _) => Explore();
+
+        var bar = new FlowLayoutPanel
+        {
+            Location = new Point(16, ClientSize.Height - 90),
+            Size = new Size(ClientSize.Width - 32, 44),
+            Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+            WrapContents = false,
+        };
+        bar.Controls.Add(MakeButton("Explore", (_, _) => Explore(), true));
+        bar.Controls.Add(MakeButton("Add phone", (_, _) => AddPhone(), false));
+        bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
+        bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
+        bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
+
+        _hint.ForeColor = Color.FromArgb(184, 196, 214);
+        _hint.Location = new Point(18, ClientSize.Height - 40);
+        _hint.Size = new Size(ClientSize.Width - 36, 34);
+        _hint.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        _hint.Font = new Font("Segoe UI", 9f);
+
+        Controls.AddRange(new Control[] { title, sub, _list, bar, _hint });
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Open", null, (_, _) => ShowMe());
+        menu.Items.Add("Exit", null, (_, _) =>
+        {
+            _exiting = true;
+            Close();
+        });
+        _tray.Icon = Icon;
+        _tray.Text = "Shadow Explorer";
+        _tray.ContextMenuStrip = menu;
+        _tray.Visible = true;
+        _tray.DoubleClick += (_, _) => ShowMe();
+
+        _timer.Interval = 8000;
+        _timer.Tick += async (_, _) => await RefreshStatus();
+
+        Load += async (_, _) =>
+        {
+            if (!_dav.Start())
+            {
+                MessageBox.Show("Could not start the local file server (ports 18742-18761 are busy).", "Shadow Explorer");
+            }
+            Fill();
+            await RefreshStatus();
+            _timer.Start();
+        };
+        FormClosing += (_, e) =>
+        {
+            if (!_exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                _tray.ShowBalloonTip(2500, "Shadow Explorer", "Still running here. Opened phone folders need it to stay on.", ToolTipIcon.Info);
+                return;
+            }
+            _timer.Stop();
+            _dav.Stop();
+            _tray.Visible = false;
+        };
+    }
+
+    private static Button MakeButton(string text, EventHandler click, bool primary)
+    {
+        var b = new Button
+        {
+            Text = text,
+            AutoSize = true,
+            Padding = new Padding(10, 4, 10, 4),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Color.FromArgb(90, 168, 255) : Color.FromArgb(30, 45, 70),
+            ForeColor = primary ? Color.FromArgb(5, 20, 45) : Color.White,
+            Margin = new Padding(0, 0, 8, 0),
+        };
+        b.FlatAppearance.BorderSize = 0;
+        b.Click += click;
+        return b;
+    }
+
+    private void ShowMe()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private Peer? Selected()
+    {
+        if (_list.SelectedItems.Count == 0) return null;
+        return _list.SelectedItems[0].Tag as Peer;
+    }
+
+    private void Fill()
+    {
+        var keep = Selected()?.Id;
+        _list.BeginUpdate();
+        _list.Items.Clear();
+        foreach (var p in PeerStore.Load())
+        {
+            var it = new ListViewItem(p.Name) { Tag = p };
+            it.SubItems.Add("checking...");
+            it.SubItems.Add(p.Addrs.FirstOrDefault() ?? "");
+            _list.Items.Add(it);
+            if (p.Id == keep) it.Selected = true;
+        }
+        _list.EndUpdate();
+        _hint.Text = _list.Items.Count == 0
+            ? "No phone yet. On the phone open Shadow Explorer > My pairing code > Copy code, then press Add phone here."
+            : "";
+    }
+
+    private async Task RefreshStatus()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        try
+        {
+            var items = _list.Items.Cast<ListViewItem>().ToList();
+            foreach (var it in items)
+            {
+                if (it.Tag is not Peer p) continue;
+                try
+                {
+                    var c = _dav.ClientFor(p);
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    var info = await c.Info(true, cts.Token);
+                    it.SubItems[1].Text = "Online";
+                    it.SubItems[2].Text = c.BaseAddress ?? "";
+                    if (info.Name != p.Name && info.Name.Length > 0)
+                    {
+                        p.Name = info.Name;
+                        PeerStore.Upsert(p);
+                        it.Text = info.Name;
+                    }
+                }
+                catch (Exception e)
+                {
+                    it.SubItems[1].Text = "Not reachable";
+                    it.SubItems[2].Text = e is PhoneException ? e.Message : p.Addrs.FirstOrDefault() ?? "";
+                }
+            }
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private void Explore()
+    {
+        var p = Selected();
+        if (p == null)
+        {
+            MessageBox.Show("Select a phone first.", "Shadow Explorer");
+            return;
+        }
+        if (_dav.Port == 0)
+        {
+            MessageBox.Show("The local file server is not running.", "Shadow Explorer");
+            return;
+        }
+        var name = DavServer.DeviceName(p, PeerStore.Load());
+        var unc = $@"\\localhost@{_dav.Port}\DavWWWRoot\{name}";
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + unc + "\"") { UseShellExecute = true });
+            _hint.Text = "Opening " + unc + "  (if Windows says it cannot find the path, start the 'WebClient' service in Windows Services).";
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show("Could not open Windows Explorer: " + e.Message, "Shadow Explorer");
+        }
+    }
+
+    private async void AddPhone()
+    {
+        using var dlg = new Form
+        {
+            Text = "Add phone",
+            ClientSize = new Size(520, 250),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Color.FromArgb(11, 18, 32),
+            ForeColor = Color.White,
+            Font = Font,
+        };
+        var lab = new Label
+        {
+            Text = "On the phone: Shadow Explorer > My pairing code > Copy code. Send it to this PC and paste it here.\nIt starts with ELX1-",
+            Location = new Point(14, 12),
+            Size = new Size(492, 44),
+        };
+        var box = new TextBox { Multiline = true, Location = new Point(14, 62), Size = new Size(492, 120), ScrollBars = ScrollBars.Vertical };
+        var ok = MakeButton("Pair", (_, _) => dlg.DialogResult = DialogResult.OK, true);
+        ok.Location = new Point(14, 198);
+        var cancel = MakeButton("Cancel", (_, _) => dlg.DialogResult = DialogResult.Cancel, false);
+        cancel.Location = new Point(90, 198);
+        dlg.Controls.AddRange(new Control[] { lab, box, ok, cancel });
+        try
+        {
+            if (Clipboard.ContainsText() && Clipboard.GetText().Contains("ELX1-")) box.Text = Clipboard.GetText();
+        }
+        catch
+        {
+        }
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        var p = PeerStore.ParseCode(box.Text);
+        if (p == null)
+        {
+            MessageBox.Show("That code is not valid.", "Shadow Explorer");
+            return;
+        }
+        try
+        {
+            Cursor = Cursors.WaitCursor;
+            var c = new PhoneClient(p);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var info = await c.Info(true, cts.Token);
+            var addrs = new List<string>();
+            if (c.BaseAddress != null) addrs.Add(c.BaseAddress);
+            addrs.AddRange(info.Addrs);
+            addrs.AddRange(p.Addrs);
+            p.Addrs = addrs.Distinct().Take(8).ToList();
+            if (info.Name.Length > 0) p.Name = info.Name;
+            PeerStore.Upsert(p);
+            Fill();
+            await RefreshStatus();
+            MessageBox.Show("Paired with " + p.Name + ". Select it and press Explore.", "Shadow Explorer");
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show("Could not connect: " + e.Message + "\n\nCheck that sharing is ON on the phone and both are on the same Wi-Fi.", "Shadow Explorer");
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+        }
+    }
+
+    private void RemovePhone()
+    {
+        var p = Selected();
+        if (p == null) return;
+        if (MessageBox.Show("Remove " + p.Name + "?", "Shadow Explorer", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        PeerStore.Remove(p.Id);
+        Fill();
+    }
+
+    private void BigFilesFix()
+    {
+        var ask = MessageBox.Show(
+            "Windows only lets network folders copy files up to 50 MB by default. This sets the limit to 4 GB and restarts the WebClient service.\n" +
+            "Windows will ask for administrator permission. Continue?",
+            "Big files fix", MessageBoxButtons.YesNo);
+        if (ask != DialogResult.Yes) return;
+        try
+        {
+            var psi = new ProcessStartInfo("cmd.exe",
+                "/c reg add HKLM\\SYSTEM\\CurrentControlSet\\Services\\WebClient\\Parameters /v FileSizeLimitInBytes /t REG_DWORD /d 4294967295 /f && net stop webclient & net start webclient")
+            {
+                Verb = "runas",
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            Process.Start(psi);
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show("Not done: " + e.Message, "Big files fix");
+        }
+    }
+}

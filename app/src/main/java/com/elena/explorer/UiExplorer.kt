@@ -370,7 +370,7 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Elena Explorer", fontSize = 18.sp) },
+                title = { Text("Shadow Explorer", fontSize = 18.sp) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("<") } },
                 actions = {
                     TextButton(onClick = { dual = !dual }) { Text(if (dual) "1 pane" else "2 panes") }

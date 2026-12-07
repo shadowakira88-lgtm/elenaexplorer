@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Files other apps send to Elena Explorer through the Share menu; the user picks the folder to put them in. */
+/** Files other apps send to Shadow Explorer through the Share menu; the user picks the folder to put them in. */
 object Incoming {
     var uris by mutableStateOf<List<Uri>>(emptyList())
     var saving by mutableStateOf(false)

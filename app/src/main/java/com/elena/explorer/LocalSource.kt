@@ -100,7 +100,7 @@ object LocalSource : FileSource {
         if (!d.isDirectory) throw SourceException("Not a folder", 404)
         if (!Perm.hasAllFiles()) {
             throw SourceException(
-                "All files access is OFF on this phone. Open Elena Explorer on it and tap Allow file access.",
+                "All files access is OFF on this phone. Open Shadow Explorer on it and tap Allow file access.",
                 403,
             )
         }

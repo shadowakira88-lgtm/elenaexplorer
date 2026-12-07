@@ -1,0 +1,200 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace ShadowExplorer;
+
+public sealed class PhoneException : Exception
+{
+    public int Status { get; }
+    public PhoneException(string msg, int status) : base(msg) { Status = status; }
+}
+
+public sealed record RootInfo(string Path, string Label);
+public sealed record PhoneInfo(string Id, string Name, bool ReadOnly, List<RootInfo> Roots, List<string> Addrs);
+public sealed record Entry(string Name, bool IsDir, long Size, long MTime);
+
+/// <summary>Talks to one phone's Shadow Explorer server (HTTPS, pinned certificate, X-Token header).</summary>
+public sealed class PhoneClient
+{
+    public Peer Peer { get; }
+    private readonly HttpClient _http;
+    private string? _base;
+    private PhoneInfo? _info;
+    private DateTime _infoAt = DateTime.MinValue;
+
+    public string? BaseAddress => _base;
+
+    public PhoneClient(Peer p)
+    {
+        Peer = p;
+        _http = Make(p.Fp);
+    }
+
+    private static HttpClient Make(string fp)
+    {
+        var h = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = (sender, cert, chain, errors) =>
+                    cert != null &&
+                    string.Equals(Convert.ToHexString(SHA256.HashData(cert.GetRawCertData())), fp, StringComparison.OrdinalIgnoreCase),
+            },
+        };
+        return new HttpClient(h) { Timeout = Timeout.InfiniteTimeSpan, DefaultRequestVersion = HttpVersion.Version11 };
+    }
+
+    private static string Q(params (string k, string v)[] q) =>
+        q.Length == 0 ? "" : "?" + string.Join("&", q.Select(x => x.k + "=" + Uri.EscapeDataString(x.v)));
+
+    private async Task<string> Base(CancellationToken ct)
+    {
+        if (_base != null) return _base;
+        PhoneException? last = null;
+        foreach (var a in Peer.Addrs)
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(4));
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://{a}/api/info");
+                req.Headers.Add("X-Token", Peer.Token);
+                using var r = await _http.SendAsync(req, cts.Token);
+                if (r.IsSuccessStatusCode)
+                {
+                    _base = a;
+                    return a;
+                }
+                if ((int)r.StatusCode == 401) throw new PhoneException("Access denied - pair this phone again", 401);
+            }
+            catch (PhoneException e)
+            {
+                last = e;
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                last = new PhoneException("Cannot reach " + a + ": " + e.Message, 0);
+            }
+        }
+        throw last ?? new PhoneException(Peer.Name + " has no known address", 0);
+    }
+
+    private static async Task<string> ErrText(HttpResponseMessage r)
+    {
+        try
+        {
+            var t = await r.Content.ReadAsStringAsync();
+            using var d = JsonDocument.Parse(t);
+            if (d.RootElement.TryGetProperty("error", out var e)) return e.GetString() ?? ("HTTP " + (int)r.StatusCode);
+        }
+        catch
+        {
+        }
+        return "HTTP " + (int)r.StatusCode;
+    }
+
+    private async Task<HttpResponseMessage> Send(HttpMethod m, string ep, (string, string)[] q, HttpContent? body,
+        HttpCompletionOption opt, string? range, CancellationToken ct)
+    {
+        var b = await Base(ct);
+        using var req = new HttpRequestMessage(m, $"https://{b}/api/{ep}{Q(q)}");
+        req.Headers.Add("X-Token", Peer.Token);
+        if (range != null) req.Headers.TryAddWithoutValidation("Range", range);
+        req.Content = body;
+        HttpResponseMessage r;
+        try
+        {
+            r = await _http.SendAsync(req, opt, ct);
+        }
+        catch (HttpRequestException e)
+        {
+            _base = null;
+            throw new PhoneException("Connection failed: " + e.Message, 0);
+        }
+        if (!r.IsSuccessStatusCode)
+        {
+            var t = await ErrText(r);
+            var code = (int)r.StatusCode;
+            r.Dispose();
+            throw new PhoneException(t, code);
+        }
+        return r;
+    }
+
+    public async Task<PhoneInfo> Info(bool fresh = false, CancellationToken ct = default)
+    {
+        if (!fresh && _info != null && (DateTime.UtcNow - _infoAt).TotalSeconds < 15) return _info;
+        using var r = await Send(HttpMethod.Get, "info", Array.Empty<(string, string)>(), null, HttpCompletionOption.ResponseContentRead, null, ct);
+        using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        var e = d.RootElement;
+        var roots = new List<RootInfo>();
+        if (e.TryGetProperty("roots", out var ra))
+            foreach (var x in ra.EnumerateArray())
+                roots.Add(new RootInfo(x.GetProperty("p").GetString() ?? "", x.GetProperty("l").GetString() ?? "Storage"));
+        var addrs = new List<string>();
+        if (e.TryGetProperty("addrs", out var aa))
+            foreach (var x in aa.EnumerateArray()) if (x.GetString() is { } s) addrs.Add(s);
+        _info = new PhoneInfo(
+            e.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+            e.TryGetProperty("name", out var nm) ? nm.GetString() ?? Peer.Name : Peer.Name,
+            e.TryGetProperty("ro", out var ro) && ro.ValueKind == JsonValueKind.True,
+            roots, addrs);
+        _infoAt = DateTime.UtcNow;
+        return _info;
+    }
+
+    public async Task<List<Entry>> List(string path, CancellationToken ct = default)
+    {
+        using var r = await Send(HttpMethod.Get, "list", new[] { ("path", path) }, null, HttpCompletionOption.ResponseContentRead, null, ct);
+        using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        var l = new List<Entry>();
+        foreach (var x in d.RootElement.GetProperty("entries").EnumerateArray())
+            l.Add(new Entry(x.GetProperty("n").GetString() ?? "", x.GetProperty("d").GetBoolean(),
+                x.TryGetProperty("s", out var s) ? s.GetInt64() : 0, x.TryGetProperty("m", out var m) ? m.GetInt64() : 0));
+        return l;
+    }
+
+    public async Task<Entry?> Stat(string path, CancellationToken ct = default)
+    {
+        try
+        {
+            using var r = await Send(HttpMethod.Get, "stat", new[] { ("path", path) }, null, HttpCompletionOption.ResponseContentRead, null, ct);
+            using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+            var x = d.RootElement;
+            return new Entry(x.GetProperty("n").GetString() ?? "", x.GetProperty("d").GetBoolean(),
+                x.TryGetProperty("s", out var s) ? s.GetInt64() : 0, x.TryGetProperty("m", out var m) ? m.GetInt64() : 0);
+        }
+        catch (PhoneException e) when (e.Status == 404)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Opens a file for reading. The caller disposes the response.</summary>
+    public Task<HttpResponseMessage> Get(string path, string? range, CancellationToken ct) =>
+        Send(HttpMethod.Get, "get", new[] { ("path", path) }, null, HttpCompletionOption.ResponseHeadersRead, range, ct);
+
+    public async Task Put(string path, Stream data, long length, long mtime, CancellationToken ct)
+    {
+        var c = new StreamContent(data);
+        c.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        c.Headers.ContentLength = length;
+        using var r = await Send(HttpMethod.Put, "put", new[] { ("path", path), ("mtime", mtime.ToString()) }, c,
+            HttpCompletionOption.ResponseContentRead, null, ct);
+    }
+
+    private async Task Post(string ep, (string, string)[] q, CancellationToken ct)
+    {
+        using var r = await Send(HttpMethod.Post, ep, q, new ByteArrayContent(Array.Empty<byte>()), HttpCompletionOption.ResponseContentRead, null, ct);
+    }
+
+    public Task Mkdir(string path, CancellationToken ct = default) => Post("mkdir", new[] { ("path", path) }, ct);
+    public Task Delete(string path, CancellationToken ct = default) => Post("delete", new[] { ("path", path), ("recursive", "1") }, ct);
+    public Task Rename(string from, string to, CancellationToken ct = default) => Post("rename", new[] { ("path", from), ("to", to) }, ct);
+    public Task Copy(string from, string to, CancellationToken ct = default) => Post("copy", new[] { ("path", from), ("to", to) }, ct);
+}

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:

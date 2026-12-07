@@ -79,7 +79,7 @@ object Perm {
                     Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (x: Exception) {
-                toast("Open Settings > Apps > Elena Explorer > Permissions > Files")
+                toast("Open Settings > Apps > Shadow Explorer > Permissions > Files")
             }
         }
     }
@@ -94,7 +94,7 @@ object Perm {
             try {
                 ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (x: Exception) {
-                toast("Open Settings > Battery and set Elena Explorer to Unrestricted")
+                toast("Open Settings > Battery and set Shadow Explorer to Unrestricted")
             }
         }
     }

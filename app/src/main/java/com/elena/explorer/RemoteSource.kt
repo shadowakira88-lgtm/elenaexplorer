@@ -12,7 +12,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 
-/** Files on another phone, reached through its Elena Explorer server. */
+/** Files on another phone, reached through its Shadow Explorer server. */
 class RemoteSource(private val peerId: String) : FileSource {
     override val id get() = peerId
     override val label get() = Prefs.peers.value.firstOrNull { it.id == peerId }?.name ?: "Device"

@@ -98,7 +98,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Elena Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Shadow Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
 
         SectionCard("Paired devices") {
             if (peers.isEmpty()) {
@@ -160,7 +160,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
 
         if (!hasAll) {
             SectionCard("Permission needed") {
-                Text("Allow \"All files access\" so Elena Explorer can see and manage the files on this phone.")
+                Text("Allow \"All files access\" so Shadow Explorer can see and manage the files on this phone.")
                 Button(onClick = { Perm.requestAllFiles(ctx) }) { Text("Allow file access") }
             }
         }
