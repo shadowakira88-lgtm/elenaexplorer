@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Security.Cryptography;
@@ -61,7 +62,7 @@ public sealed class PhoneClient
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(4));
+                cts.CancelAfter(TimeSpan.FromSeconds(8));
                 using var req = new HttpRequestMessage(HttpMethod.Get, $"https://{a}/api/info");
                 req.Headers.Add("X-Token", Peer.Token);
                 using var r = await _http.SendAsync(req, cts.Token);
@@ -78,10 +79,40 @@ public sealed class PhoneClient
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                last = new PhoneException("Cannot reach " + a + ": " + e.Message, 0);
+                last = new PhoneException(await Diagnose(a, e), 0);
             }
         }
         throw last ?? new PhoneException(Peer.Name + " has no known address", 0);
+    }
+
+    /// <summary>Finds out where a failed connection stops: opening the connection, or the secure (TLS) handshake.</summary>
+    private static async Task<string> Diagnose(string addr, Exception first)
+    {
+        var phase = "opening the connection";
+        try
+        {
+            var i = addr.LastIndexOf(':');
+            var host = addr.Substring(0, i);
+            var port = int.Parse(addr.Substring(i + 1));
+            using var tcp = new TcpClient();
+            using var c1 = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await tcp.ConnectAsync(host, port, c1.Token);
+            phase = "the secure handshake";
+            using var ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
+            using var c2 = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, c2.Token);
+            return $"{addr}: connection and TLS work ({ssl.SslProtocol}), but the phone did not answer the request ({first.GetType().Name}: {first.Message})";
+        }
+        catch (OperationCanceledException)
+        {
+            return $"Cannot reach {addr}: timed out while {phase}" +
+                   (phase == "opening the connection" ? " (PC and phone are probably not on the same network, or the phone's IP changed)" : "");
+        }
+        catch (Exception e)
+        {
+            var inner = e.InnerException != null ? " / " + e.InnerException.Message : "";
+            return $"Cannot reach {addr}: failed while {phase}: {e.GetType().Name}: {e.Message}{inner}";
+        }
     }
 
     private static async Task<string> ErrText(HttpResponseMessage r)
