@@ -186,13 +186,21 @@ fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
         }.start()
         onDispose {
             alive = false
+            val pp = p
+            val ll = lib
             try {
-                p?.stop()
-                p?.vlcVout?.detachViews()
-                p?.release()
-                lib?.release()
+                pp?.vlcVout?.detachViews()
             } catch (t: Throwable) {
             }
+            // stopping VLC can take a moment: never block the screen for it
+            Thread {
+                try {
+                    pp?.stop()
+                    pp?.release()
+                    ll?.release()
+                } catch (t: Throwable) {
+                }
+            }.start()
         }
     }
 

@@ -75,13 +75,13 @@ object VideoFs {
 
 /** Full-screen picture / video viewer that floats above the explorer. Left / right arrows go to the next file. */
 @Composable
-fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, onClose: () -> Unit) {
+fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean, onClose: () -> Unit) {
     var idx by remember { mutableStateOf(start.coerceIn(0, maxOf(0, items.size - 1))) }
     val e = items[idx]
     val ctx = LocalContext.current
     val isVideo = Thumbs.kindOf(e.name) == 2
     val zoom = remember(idx) { Zoom() }
-    var fs by remember { mutableStateOf(true) }
+    var fs by remember { mutableStateOf(full) }
     val want = isVideo && fs
     LaunchedEffect(want) { VideoFs.on = want }
     DisposableEffect(Unit) { onDispose { VideoFs.on = false } }
@@ -188,7 +188,16 @@ private class Zoom {
 @Composable
 private fun ImagePane(src: FileSource, e: FEntry, z: Zoom) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, e.path) { value = loadFull(ctx, src, e) }
+    var err by remember(e.path) { mutableStateOf<String?>(null) }
+    val bmp by produceState<Bitmap?>(null, e.path) {
+        try {
+            value = loadFull(ctx, src, e) ?: run { err = "Cannot show this image"; null }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (ex: Exception) {
+            err = ex.message ?: "Cannot load this image"
+        }
+    }
     val b = bmp
     Box(
         Modifier
@@ -213,7 +222,7 @@ private fun ImagePane(src: FileSource, e: FEntry, z: Zoom) {
         contentAlignment = Alignment.Center,
     ) {
         if (b == null) {
-            Text("Loading...", color = Color(0xFFB8C4D6))
+            Text(err ?: "Loading...", color = Color(0xFFB8C4D6))
         } else {
             Image(
                 bitmap = b.asImageBitmap(),
@@ -228,42 +237,53 @@ private fun ImagePane(src: FileSource, e: FEntry, z: Zoom) {
 }
 
 private suspend fun loadFull(ctx: android.content.Context, src: FileSource, e: FEntry): Bitmap? = withContext(Dispatchers.IO) {
-    try {
-        val f: File = if (src.id == "local") {
-            File(e.path)
-        } else {
-            val dir = File(ctx.cacheDir, "view")
-            dir.mkdirs()
-            val out = File(dir, "v" + e.path.hashCode() + "_" + e.mtime)
-            if (!out.exists() || out.length() != e.size) {
-                dir.listFiles()?.forEach { if (it.name != out.name && it.lastModified() < System.currentTimeMillis() - 600_000) it.delete() }
-                val tmp = File(dir, out.name + ".part")
-                src.openRead(e.path).use { i -> tmp.outputStream().use { o -> i.copyTo(o, 128 * 1024) } }
+    val f: File = if (src.id == "local") {
+        File(e.path)
+    } else {
+        val dir = File(ctx.cacheDir, "view")
+        dir.mkdirs()
+        val out = File(dir, "v" + e.path.hashCode() + "_" + e.mtime)
+        if (!out.exists() || out.length() != e.size) {
+            dir.listFiles()?.forEach { if (it.name != out.name && it.lastModified() < System.currentTimeMillis() - 600_000) it.delete() }
+            val tmp = File(dir, out.name + ".part")
+            try {
+                src.openRead(e.path).use { i ->
+                    tmp.outputStream().use { o ->
+                        val buf = ByteArray(128 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = i.read(buf)
+                            if (n < 0) break
+                            o.write(buf, 0, n)
+                        }
+                    }
+                }
                 tmp.renameTo(out)
+            } catch (ex: Throwable) {
+                tmp.delete()
+                throw ex
             }
-            out
         }
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
-        if (o.outWidth <= 0) return@withContext null
-        var s = 1
-        while (o.outWidth / (s * 2) >= 2400 || o.outHeight / (s * 2) >= 2400) s *= 2
-        var bm = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return@withContext null
-        val rot = try {
-            when (ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-                6 -> 90f
-                3 -> 180f
-                8 -> 270f
-                else -> 0f
-            }
-        } catch (ex: Exception) {
-            0f
-        }
-        if (rot != 0f) bm = Bitmap.createBitmap(bm, 0, 0, bm.width, bm.height, Matrix().apply { postRotate(rot) }, true)
-        bm
-    } catch (ex: Throwable) {
-        null
+        out
     }
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, o)
+    if (o.outWidth <= 0) return@withContext null
+    var s = 1
+    while (o.outWidth / (s * 2) >= 2400 || o.outHeight / (s * 2) >= 2400) s *= 2
+    var bm = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return@withContext null
+    val rot = try {
+        when (ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            6 -> 90f
+            3 -> 180f
+            8 -> 270f
+            else -> 0f
+        }
+    } catch (ex: Exception) {
+        0f
+    }
+    if (rot != 0f) bm = Bitmap.createBitmap(bm, 0, 0, bm.width, bm.height, Matrix().apply { postRotate(rot) }, true)
+    bm
 }
 
 private fun fmtTime(ms: Long): String {
