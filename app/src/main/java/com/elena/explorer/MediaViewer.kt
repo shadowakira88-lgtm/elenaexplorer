@@ -9,6 +9,8 @@ import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -92,11 +94,17 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
         KNav.ensureCurrent()
     }
     Overlay {
-        Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .swipeNav({ if (isVideo) !fs else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, items.size - 1) },
+        ) {
             if (isVideo) key(e.path) {
                 var vlc by remember(e.path) { mutableStateOf(false) }
-                if (vlc) VlcPane(src, e, onOther = { openFile(ctx, src, e) })
-                else VideoPane(src, e, onOther = { openFile(ctx, src, e) }, onVlc = { vlc = true })
+                if (vlc) VlcPane(src, e, seek = fs, onOther = { openFile(ctx, src, e) })
+                else VideoPane(src, e, seek = fs, onOther = { openFile(ctx, src, e) }, onVlc = { vlc = true })
             }
             else ImagePane(src, e, zoom)
 
@@ -296,7 +304,7 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
-private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit, onVlc: () -> Unit) {
+private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> Unit, onVlc: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(e.path) { mutableStateOf<String?>(null) }
     val player by produceState<ExoPlayer?>(null, e.path) {
@@ -377,7 +385,8 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit, onVlc: ()
         Box(
             Modifier.weight(1f).fillMaxWidth().pointerInput(p) {
                 detectTapGestures { p?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() } }
-            }.pointerInput(p) {
+            }.pointerInput(p, seek) {
+                if (!seek) return@pointerInput
                 var total = 0f
                 var base = 0L
                 detectHorizontalDragGestures(
@@ -482,5 +491,24 @@ private fun VideoPane(src: FileSource, e: FEntry, onOther: () -> Unit, onVlc: ()
                 Box(Modifier.size(1.dp))
             }
         }
+    }
+}
+
+/** Slide left / right with one finger = next / previous file. It only watches the touch, so other gestures keep working. */
+private fun Modifier.swipeNav(enabled: () -> Boolean, onSwipe: (Int) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var multi = false
+        var last = down.position
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.count { it.pressed } > 1) multi = true
+            val c = ev.changes.firstOrNull() ?: break
+            last = c.position
+            if (!c.pressed) break
+        }
+        val dx = last.x - down.position.x
+        val dy = last.y - down.position.y
+        if (enabled() && !multi && Math.abs(dx) > 120f && Math.abs(dx) > Math.abs(dy) * 1.5f) onSwipe(if (dx < 0) 1 else -1)
     }
 }

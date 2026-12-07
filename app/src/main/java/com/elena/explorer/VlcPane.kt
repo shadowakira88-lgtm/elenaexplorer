@@ -128,7 +128,7 @@ private fun vfmt(ms: Long): String {
 
 /** VLC engine: plays .mov/ProRes, HEVC 10-bit, DTS/TrueHD, AVI with several audio tracks… */
 @Composable
-fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
+fun VlcPane(src: FileSource, e: FEntry, seek: Boolean = true, onOther: () -> Unit) {
     val ctx = LocalContext.current
     var mp by remember(e.path) { mutableStateOf<MediaPlayer?>(null) }
     var error by remember(e.path) { mutableStateOf<String?>(null) }
@@ -248,7 +248,8 @@ fun VlcPane(src: FileSource, e: FEntry, onOther: () -> Unit) {
         Box(
             Modifier.weight(1f).fillMaxWidth().pointerInput(mp) {
                 detectTapGestures { mp?.let { m -> if (m.isPlaying) m.pause() else m.play() } }
-            }.pointerInput(mp) {
+            }.pointerInput(mp, seek) {
+                if (!seek) return@pointerInput
                 var total = 0f
                 var base = 0L
                 detectHorizontalDragGestures(
