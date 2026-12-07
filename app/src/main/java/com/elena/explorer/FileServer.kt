@@ -203,6 +203,7 @@ class FileServer(private val port: Int) {
         }
         fails.remove(ip)
 
+        var putBody: BoundedInput? = null
         try {
             when (req.path) {
                 "/api/info" -> sendJson(out, 200, info())
@@ -223,10 +224,12 @@ class FileServer(private val port: Int) {
                 }
                 "/api/put" -> {
                     if (req.method != "PUT") throw SourceException("Use PUT", 405)
-                    writable()
                     val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    val body = BoundedInput(inp, len)
+                    putBody = body
+                    writable()
                     val mtime = req.q["mtime"]?.toLongOrNull() ?: 0L
-                    LocalSource.write(need(req, "path"), len, mtime, BoundedInput(inp, len))
+                    LocalSource.write(need(req, "path"), len, mtime, body)
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
                 "/api/mkdir" -> {
@@ -253,11 +256,27 @@ class FileServer(private val port: Int) {
             }
             return true
         } catch (e: SourceException) {
+            drain(putBody, req)
             sendJson(out, if (e.status in 400..499) e.status else 500, err(e.message ?: "Error"))
             return false
         } catch (e: Exception) {
+            drain(putBody, req)
             sendJson(out, 500, err(e.message ?: e.toString()))
             return false
+        }
+    }
+
+    /**
+     * An upload failed half way (or was refused before reading it). Swallow what the sender is still
+     * sending so it receives our real error message instead of just "Broken pipe".
+     */
+    private fun drain(b: BoundedInput?, req: Req) {
+        if (b == null) return
+        try {
+            val buf = ByteArray(64 * 1024)
+            while (b.read(buf, 0, buf.size) >= 0) {
+            }
+        } catch (_: Exception) {
         }
     }
 
