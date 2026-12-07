@@ -124,7 +124,14 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
             }
         }
+        Incoming.handle(intent)
         setContent { ElenaTheme { Root() } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Incoming.handle(intent)
     }
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -370,6 +377,7 @@ fun Root() {
         KNav.ensureCurrent()
     }
     val fsVideo = VideoFs.on
+    LaunchedEffect(Incoming.uris.size) { if (Incoming.uris.isNotEmpty()) screen = Screen.Explorer }
     LaunchedEffect(vr.on, fsVideo) { applyVrWindow(ctx, vr.on, fsVideo) }
     CompositionLocalProvider(LocalOverlayHost provides host) {
         val body: @Composable () -> Unit = {

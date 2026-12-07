@@ -393,6 +393,7 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            IncomingBar(activePane)
             TransferBar()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (landscape && dual) {
