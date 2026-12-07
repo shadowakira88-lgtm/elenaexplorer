@@ -15,6 +15,13 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,8 +91,11 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
     val ctx = LocalContext.current
     val isVideo = Thumbs.kindOf(e.name) == 2
     val zoom = remember(idx) { Zoom() }
-    var fs by remember { mutableStateOf(full) }
-    val want = isVideo && fs
+    // View = previews only (mode false); Open or tapping a preview = play the video (mode true)
+    var mode by remember { mutableStateOf(full) }
+    var fs by remember { mutableStateOf(true) }
+    val playNow = isVideo && mode
+    val want = playNow && fs
     LaunchedEffect(want) { VideoFs.on = want }
     DisposableEffect(Unit) { onDispose { VideoFs.on = false } }
     BackHandler { onClose() }
@@ -99,14 +109,39 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 .fillMaxSize()
                 .background(Color.Black)
                 .pointerInput(Unit) { detectTapGestures { } }
-                .swipeNav({ if (isVideo) !fs else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, items.size - 1) },
+                .swipeNav({ if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, items.size - 1) },
         ) {
-            if (isVideo) key(e.path) {
-                var vlc by remember(e.path) { mutableStateOf(false) }
-                if (vlc) VlcPane(src, e, seek = fs, onOther = { openFile(ctx, src, e) })
-                else VideoPane(src, e, seek = fs, onOther = { openFile(ctx, src, e) }, onVlc = { vlc = true })
+            AnimatedContent(
+                targetState = idx,
+                transitionSpec = {
+                    val d = tween<androidx.compose.ui.unit.IntOffset>(260)
+                    if (targetState > initialState) {
+                        (slideInHorizontally(d) { it } + fadeIn(tween(260))) togetherWith (slideOutHorizontally(d) { -it } + fadeOut(tween(260)))
+                    } else {
+                        (slideInHorizontally(d) { -it } + fadeIn(tween(260))) togetherWith (slideOutHorizontally(d) { it } + fadeOut(tween(260)))
+                    }
+                },
+                label = "media",
+            ) { i ->
+                val ee = items[i]
+                if (Thumbs.kindOf(ee.name) == 2) {
+                    key(ee.path, mode) {
+                        if (!mode) {
+                            PreviewGrid(src, ee) {
+                                mode = true
+                                fs = true
+                            }
+                        } else {
+                            var vlc by remember(ee.path) { mutableStateOf(false) }
+                            if (vlc) VlcPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) })
+                            else VideoPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) }, onVlc = { vlc = true })
+                        }
+                    }
+                } else {
+                    val z = remember(i) { if (i == idx) zoom else Zoom() }
+                    ImagePane(src, ee, z)
+                }
             }
-            else ImagePane(src, e, zoom)
 
             // top bar
             Row(
@@ -118,7 +153,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                     Text(e.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${idx + 1} / ${items.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
                 }
-                if (isVideo) VBtn(if (fs) "▭" else "⛶", { fs = !fs })
+                if (playNow) VBtn(if (fs) "▭" else "⛶", { fs = !fs })
             }
             // previous / next
             if (idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
@@ -510,5 +545,102 @@ private fun Modifier.swipeNav(enabled: () -> Boolean, onSwipe: (Int) -> Unit): M
         val dx = last.x - down.position.x
         val dy = last.y - down.position.y
         if (enabled() && !multi && Math.abs(dx) > 120f && Math.abs(dx) > Math.abs(dy) * 1.5f) onSwipe(if (dx < 0) 1 else -1)
+    }
+}
+
+/** View mode for a video: four silent 2-second previews from different places in it. Tap one to open the video. */
+@Composable
+private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
+    val fr = listOf(0.12f, 0.37f, 0.62f, 0.87f)
+    Column(Modifier.fillMaxSize().padding(top = 64.dp, start = 6.dp, end = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (r in 0..1) {
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (c in 0..1) {
+                    val n = r * 2 + c
+                    Box(Modifier.weight(1f).fillMaxHeight()) { PreviewTile(src, e, fr[n], n, onOpen) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewTile(src: FileSource, e: FEntry, frac: Float, n: Int, onOpen: () -> Unit) {
+    val ctx = LocalContext.current
+    val still by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e.path) { value = Thumbs.load(src, e) }
+    var shown by remember(e.path, frac) { mutableStateOf(false) }
+    val player by produceState<ExoPlayer?>(null, e.path, frac) {
+        var made: ExoPlayer? = null
+        try {
+            delay(250L * n) // start the four one after the other
+            val rf = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+            val uri: Uri
+            val factory: DefaultMediaSourceFactory
+            if (src is RemoteSource) {
+                val u = withContext(Dispatchers.IO) { src.mediaUrl(e.path) }
+                uri = Uri.parse(u)
+                val ok = OkHttpDataSource.Factory(src.httpClient()).setDefaultRequestProperties(mapOf("X-Token" to src.tokenValue()))
+                factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, ok))
+            } else {
+                uri = Uri.fromFile(File(e.path))
+                factory = DefaultMediaSourceFactory(ctx)
+            }
+            val lc = DefaultLoadControl.Builder().setBufferDurationsMs(3_000, 8_000, 500, 1_500).setTargetBufferBytes(8 * 1024 * 1024).build()
+            val p = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(factory).setLoadControl(lc).build()
+            made = p
+            p.volume = 0f
+            p.setMediaItem(MediaItem.fromUri(uri))
+            p.prepare()
+            p.playWhenReady = true
+            value = p
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Throwable) {
+        }
+        awaitDispose { made?.release() }
+    }
+    LaunchedEffect(player) {
+        val p = player ?: return@LaunchedEffect
+        p.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                shown = true
+            }
+        })
+        var startAt = -1L
+        while (true) {
+            delay(150)
+            val d = p.duration
+            if (d > 0) {
+                if (startAt < 0) {
+                    startAt = (d * frac).toLong()
+                    p.seekTo(startAt)
+                } else if (p.currentPosition >= startAt + 2000 || p.playbackState == Player.STATE_ENDED) {
+                    p.seekTo(startAt)
+                    p.play()
+                }
+            }
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .background(Color(0xFF101820))
+            .kpNav(onOpen, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) {
+        val st = still
+        if (st != null && !shown) {
+            Image(bitmap = st, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        val p = player
+        if (p != null) {
+            AndroidView(
+                factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text("▶", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
