@@ -110,7 +110,6 @@ class PaneState(initial: FileSource) {
                     val r = withContext(Dispatchers.IO) { s.roots() }
                     if (my != gen) return@launch
                     roots = r
-                    if (r.size == 1) target = r[0].path
                 }
                 val t: String? = target
                 if (t == null) {
@@ -139,13 +138,13 @@ class PaneState(initial: FileSource) {
 
     fun canGoUp(): Boolean {
         val p = path ?: return false
-        return !(roots.size <= 1 && roots.any { it.path == p })
+        return true
     }
 
     fun up() {
         val p = path ?: return
         if (roots.any { it.path == p }) {
-            if (roots.size > 1) go(null)
+            go(null)
         } else {
             go(parentOf(p))
         }
