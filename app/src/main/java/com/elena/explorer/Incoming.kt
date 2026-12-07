@@ -31,6 +31,7 @@ import java.io.File
 object Incoming {
     var uris by mutableStateOf<List<Uri>>(emptyList())
     var saving by mutableStateOf(false)
+    var lastError by mutableStateOf<String?>(null)
 
     fun handle(i: Intent?) {
         i ?: return
@@ -77,6 +78,7 @@ object Incoming {
         val list = uris
         if (list.isEmpty() || saving) return
         saving = true
+        lastError = null
         appScope.launch {
             var ok = 0
             try {
@@ -93,13 +95,28 @@ object Incoming {
                                 }
                                 var target = joinPath(dir, name)
                                 if (dst.stat(target) != null) target = uniqueName(dst, dir, name)
-                                tmp.inputStream().use { dst.write(target, tmp.length(), System.currentTimeMillis(), it) }
+                                // a connection that sat idle may be dead: try once more on a fresh one
+                                var attempt = 0
+                                while (true) {
+                                    try {
+                                        tmp.inputStream().use { dst.write(target, tmp.length(), System.currentTimeMillis(), it) }
+                                        break
+                                    } catch (e: Exception) {
+                                        attempt++
+                                        if (attempt >= 2) throw e
+                                        try {
+                                            dst.list(dir)
+                                        } catch (x: Exception) {
+                                        }
+                                    }
+                                }
                             } finally {
                                 tmp.delete()
                             }
                         }
                         ok++
                     } catch (e: Exception) {
+                        lastError = "Could not save $name: ${e.message ?: e.toString()}"
                         toast("Failed: $name - ${e.message}")
                     }
                 }
@@ -133,6 +150,7 @@ fun IncomingBar(pane: PaneState) {
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Incoming.lastError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = { if (dir != null) Incoming.save(ctx, pane.source, dir) { pane.refresh() } },
