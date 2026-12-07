@@ -1,0 +1,547 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ShadowExplorer;
+
+/// <summary>This PC's identity as a pairable device (same fields the phones use).</summary>
+public sealed class PcIdentity
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = Environment.MachineName;
+    public string Token { get; set; } = "";
+    public string PfxBase64 { get; set; } = "";
+    public int Port { get; set; } = 8443;
+    public bool ReadOnly { get; set; }
+
+    private static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShadowExplorer", "pc.json");
+
+    public static PcIdentity LoadOrCreate()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var x = JsonSerializer.Deserialize<PcIdentity>(File.ReadAllText(FilePath));
+                if (x != null && x.Token.Length > 0 && x.PfxBase64.Length > 0) return x;
+            }
+        }
+        catch { }
+        var n = new PcIdentity();
+        n.Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var req = new CertificateRequest("CN=Shadow Explorer PC", key, HashAlgorithmName.SHA256);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(30));
+        n.PfxBase64 = Convert.ToBase64String(cert.Export(X509ContentType.Pfx, "elx"));
+        n.Save();
+        return n;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    public X509Certificate2 Cert() =>
+        new(Convert.FromBase64String(PfxBase64), "elx", X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet);
+
+    public string Fingerprint()
+    {
+        using var c = Cert();
+        return Convert.ToHexString(SHA256.HashData(c.RawData)).ToLowerInvariant();
+    }
+
+    public static List<string> LanAddresses()
+    {
+        var l = new List<string>();
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up) continue;
+            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            var d = ni.Description.ToLowerInvariant();
+            if (d.Contains("virtual") || d.Contains("vmware") || d.Contains("vbox") || d.Contains("hyper-v") || d.Contains("wsl")) continue;
+            foreach (var u in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                var s = u.Address.ToString();
+                if (s.StartsWith("169.254.")) continue;
+                l.Add(s);
+            }
+        }
+        return l;
+    }
+
+    /// <summary>The "ELX1-..." pairing code a phone scans or pastes.</summary>
+    public string MakeCode()
+    {
+        var o = new JsonObject
+        {
+            ["v"] = 1,
+            ["id"] = Id,
+            ["n"] = Name,
+            ["t"] = Token,
+            ["f"] = Fingerprint(),
+            ["a"] = new JsonArray(LanAddresses().Select(a => (JsonNode?)JsonValue.Create($"{a}:{Port}")).ToArray()),
+        };
+        var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(o.ToJsonString()))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return "ELX1-" + b64;
+    }
+}
+
+/// <summary>HTTPS file server speaking the same /api protocol as the phones, so phones can browse this PC.</summary>
+public sealed class PcServer
+{
+    private readonly PcIdentity _id;
+    private TcpListener? _l;
+    private X509Certificate2? _cert;
+    private volatile bool _run;
+    public string? Error { get; private set; }
+    public int Clients;
+
+    public PcServer(PcIdentity id) => _id = id;
+
+    private sealed class SrvEx(string m, int status) : Exception(m)
+    {
+        public int Status { get; } = status;
+    }
+
+    private sealed class Req
+    {
+        public string Method = "", Path = "";
+        public Dictionary<string, string> Q = new();
+        public Dictionary<string, string> H = new();
+    }
+
+    public bool Start()
+    {
+        try
+        {
+            _cert = _id.Cert();
+            _l = new TcpListener(IPAddress.Any, _id.Port);
+            _l.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            _l.Start(64);
+            _run = true;
+            Error = null;
+            _ = Task.Run(AcceptLoop);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Error = e.Message;
+            return false;
+        }
+    }
+
+    public void Stop()
+    {
+        _run = false;
+        try { _l?.Stop(); } catch { }
+    }
+
+    private async Task AcceptLoop()
+    {
+        while (_run)
+        {
+            TcpClient c;
+            try { c = await _l!.AcceptTcpClientAsync(); }
+            catch { if (!_run) break; await Task.Delay(50); continue; }
+            _ = Task.Run(() => Serve(c));
+        }
+    }
+
+    private async Task Serve(TcpClient c)
+    {
+        Interlocked.Increment(ref Clients);
+        try
+        {
+            c.NoDelay = true;
+            c.ReceiveTimeout = c.SendTimeout = 60_000;
+            using var ssl = new SslStream(c.GetStream(), false);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = _cert,
+                ClientCertificateRequired = false,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            }, cts.Token);
+            var inp = new BufferedStream(ssl, 65536);
+            while (_run)
+            {
+                var req = await ReadRequest(inp);
+                if (req == null) break;
+                bool keep;
+                try { keep = await Handle(req, inp, ssl); }
+                catch { keep = false; }
+                await ssl.FlushAsync();
+                if (!keep) break;
+            }
+        }
+        catch { }
+        finally
+        {
+            try { c.Close(); } catch { }
+            Interlocked.Decrement(ref Clients);
+        }
+    }
+
+    private static async Task<string?> ReadLine(Stream s)
+    {
+        var sb = new StringBuilder();
+        var one = new byte[1];
+        while (true)
+        {
+            var n = await s.ReadAsync(one, 0, 1);
+            if (n <= 0) return sb.Length == 0 ? null : sb.ToString();
+            if (one[0] == '\n') break;
+            if (one[0] != '\r') sb.Append((char)one[0]);
+            if (sb.Length > 16384) throw new IOException("line too long");
+        }
+        return sb.ToString();
+    }
+
+    private static async Task<Req?> ReadRequest(Stream s)
+    {
+        var line = await ReadLine(s);
+        if (line == null) return null;
+        var parts = line.Split(' ');
+        if (parts.Length < 2) return null;
+        var target = parts[1];
+        var qi = target.IndexOf('?');
+        var r = new Req { Method = parts[0].ToUpperInvariant(), Path = qi < 0 ? target : target[..qi] };
+        if (qi >= 0)
+        {
+            foreach (var kv in target[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var e = kv.IndexOf('=');
+                var k = e < 0 ? kv : kv[..e];
+                var v = e < 0 ? "" : kv[(e + 1)..];
+                r.Q[Uri.UnescapeDataString(k.Replace('+', ' '))] = Uri.UnescapeDataString(v.Replace('+', ' '));
+            }
+        }
+        while (true)
+        {
+            var l = await ReadLine(s);
+            if (l == null) return null;
+            if (l.Length == 0) break;
+            var c = l.IndexOf(':');
+            if (c > 0) r.H[l[..c].Trim().ToLowerInvariant()] = l[(c + 1)..].Trim();
+        }
+        return r;
+    }
+
+    private static string StatusText(int c) => c switch
+    {
+        200 => "OK", 206 => "Partial Content", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden",
+        404 => "Not Found", 405 => "Method Not Allowed", 409 => "Conflict", 411 => "Length Required",
+        416 => "Range Not Satisfiable", 429 => "Too Many Requests", _ => "Error",
+    };
+
+    private static async Task Send(Stream o, int code, string ctype, byte[] body)
+    {
+        var head = $"HTTP/1.1 {code} {StatusText(code)}\r\nContent-Type: {ctype}\r\nContent-Length: {body.Length}\r\nConnection: keep-alive\r\n\r\n";
+        await o.WriteAsync(Encoding.ASCII.GetBytes(head));
+        await o.WriteAsync(body);
+    }
+
+    private static Task SendJson(Stream o, int code, JsonNode j) =>
+        Send(o, code, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(j.ToJsonString()));
+
+    private static JsonObject Err(string m) => new() { ["error"] = m };
+
+    private static string Need(Req r, string k) =>
+        r.Q.TryGetValue(k, out var v) ? v : throw new SrvEx("Missing parameter: " + k, 400);
+
+    private void Writable()
+    {
+        if (_id.ReadOnly) throw new SrvEx("This PC is in read-only mode", 403);
+    }
+
+    /// <summary>"/C:/Users/me" -> "C:\Users\me". Only drive paths are valid.</summary>
+    private static string ToWin(string p)
+    {
+        p = p.Replace('\\', '/');
+        if (p.Contains("/../") || p.EndsWith("/..")) throw new SrvEx("Bad path", 400);
+        var t = p.TrimStart('/');
+        if (t.Length < 2 || t[1] != ':' || !char.IsLetter(t[0])) throw new SrvEx("Not found", 404);
+        var rest = t[2..].Trim('/');
+        return char.ToUpperInvariant(t[0]) + ":\\" + rest.Replace('/', '\\');
+    }
+
+    private static string FromWin(string full)
+    {
+        var f = full.Replace('\\', '/');
+        return "/" + f.TrimEnd('/');
+    }
+
+    private static JsonObject Entry(FileSystemInfo i)
+    {
+        var d = i is DirectoryInfo;
+        return new JsonObject
+        {
+            ["n"] = i.Name,
+            ["d"] = d,
+            ["s"] = d ? 0L : ((FileInfo)i).Length,
+            ["m"] = new DateTimeOffset(i.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
+        };
+    }
+
+    private readonly Dictionary<string, (int n, DateTime until)> _fails = new();
+
+    private async Task<bool> Handle(Req req, Stream inp, SslStream o)
+    {
+        var ip = "?";
+        var tok = req.H.GetValueOrDefault("x-token", "");
+        var ok = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(tok), Encoding.UTF8.GetBytes(_id.Token));
+        if (!ok)
+        {
+            await Task.Delay(400);
+            await SendJson(o, 401, Err("Bad token"));
+            return false;
+        }
+        try
+        {
+            switch (req.Path)
+            {
+                case "/api/info":
+                    await SendJson(o, 200, Info());
+                    break;
+                case "/api/list":
+                {
+                    var arr = new JsonArray();
+                    var dir = new DirectoryInfo(ToWin(Need(req, "path")));
+                    if (!dir.Exists) throw new SrvEx("Not found", 404);
+                    foreach (var e in dir.EnumerateFileSystemInfos())
+                    {
+                        try
+                        {
+                            if ((e.Attributes & (FileAttributes.System | FileAttributes.Hidden)) == (FileAttributes.System | FileAttributes.Hidden)) continue;
+                            arr.Add(Entry(e));
+                        }
+                        catch { }
+                    }
+                    await SendJson(o, 200, new JsonObject { ["entries"] = arr });
+                    break;
+                }
+                case "/api/stat":
+                {
+                    var p = ToWin(Need(req, "path"));
+                    FileSystemInfo i = Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p);
+                    if (!i.Exists) throw new SrvEx("Not found", 404);
+                    await SendJson(o, 200, Entry(i));
+                    break;
+                }
+                case "/api/get":
+                    await SendFile(req, o);
+                    break;
+                case "/api/thumb":
+                {
+                    var t = Thumb(ToWin(Need(req, "path"))) ?? throw new SrvEx("No preview", 404);
+                    await Send(o, 200, "image/jpeg", t);
+                    break;
+                }
+                case "/api/put":
+                {
+                    if (req.Method != "PUT") throw new SrvEx("Use PUT", 405);
+                    Writable();
+                    if (!long.TryParse(req.H.GetValueOrDefault("content-length"), out var len)) throw new SrvEx("Length required", 411);
+                    var path = ToWin(Need(req, "path"));
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    var tmp = path + ".elxpart";
+                    await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, true))
+                    {
+                        var buf = new byte[256 * 1024];
+                        var left = len;
+                        while (left > 0)
+                        {
+                            var n = await inp.ReadAsync(buf, 0, (int)Math.Min(buf.Length, left));
+                            if (n <= 0) throw new IOException("Upload interrupted");
+                            await fs.WriteAsync(buf.AsMemory(0, n));
+                            left -= n;
+                        }
+                    }
+                    File.Move(tmp, path, true);
+                    if (long.TryParse(req.Q.GetValueOrDefault("mtime"), out var mt) && mt > 0)
+                        File.SetLastWriteTimeUtc(path, DateTimeOffset.FromUnixTimeMilliseconds(mt).UtcDateTime);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                }
+                case "/api/mkdir":
+                    Writable();
+                    Directory.CreateDirectory(ToWin(Need(req, "path")));
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rename":
+                {
+                    Writable();
+                    var a = ToWin(Need(req, "path"));
+                    var b = ToWin(Need(req, "to"));
+                    if (Directory.Exists(a)) Directory.Move(a, b); else File.Move(a, b);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                }
+                case "/api/delete":
+                {
+                    Writable();
+                    var a = ToWin(Need(req, "path"));
+                    if (Directory.Exists(a)) Directory.Delete(a, req.Q.GetValueOrDefault("recursive") == "1");
+                    else File.Delete(a);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                }
+                case "/api/copy":
+                {
+                    Writable();
+                    var a = ToWin(Need(req, "path"));
+                    var b = ToWin(Need(req, "to"));
+                    if (Directory.Exists(a)) CopyDir(a, b); else File.Copy(a, b, false);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                }
+                default:
+                    throw new SrvEx("Unknown endpoint", 404);
+            }
+            return true;
+        }
+        catch (SrvEx e)
+        {
+            await SendJson(o, e.Status is >= 400 and <= 499 ? e.Status : 500, Err(e.Message));
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await SendJson(o, 403, Err("Windows denied access to this item"));
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            await SendJson(o, 404, Err("Not found"));
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            await SendJson(o, 404, Err("Not found"));
+            return false;
+        }
+        catch (Exception e)
+        {
+            await SendJson(o, 500, Err(e.Message));
+            return false;
+        }
+    }
+
+    private static void CopyDir(string a, string b)
+    {
+        Directory.CreateDirectory(b);
+        foreach (var f in Directory.GetFiles(a)) File.Copy(f, Path.Combine(b, Path.GetFileName(f)), false);
+        foreach (var d in Directory.GetDirectories(a)) CopyDir(d, Path.Combine(b, Path.GetFileName(d)));
+    }
+
+    private JsonObject Info()
+    {
+        var roots = new JsonArray();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!d.IsReady || d.DriveType is DriveType.CDRom or DriveType.NoRootDirectory) continue;
+                var letter = d.Name.Substring(0, 2);
+                var label = string.IsNullOrEmpty(d.VolumeLabel) ? letter : $"{d.VolumeLabel} ({letter})";
+                roots.Add(new JsonObject { ["p"] = "/" + letter, ["l"] = label, ["t"] = d.TotalSize, ["f"] = d.AvailableFreeSpace });
+            }
+            catch { }
+        }
+        return new JsonObject
+        {
+            ["id"] = _id.Id,
+            ["name"] = _id.Name,
+            ["ver"] = 1,
+            ["ro"] = _id.ReadOnly,
+            ["roots"] = roots,
+            ["addrs"] = new JsonArray(PcIdentity.LanAddresses().Select(a => (JsonNode?)JsonValue.Create($"{a}:{_id.Port}")).ToArray()),
+        };
+    }
+
+    private static byte[]? Thumb(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is not (".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp")) return null;
+        try
+        {
+            using var img = Image.FromFile(path);
+            var s = 256f / Math.Max(img.Width, img.Height);
+            var w = Math.Max(1, (int)(img.Width * Math.Min(1f, s)));
+            var h = Math.Max(1, (int)(img.Height * Math.Min(1f, s)));
+            using var bmp = new Bitmap(w, h);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(img, 0, 0, w, h);
+            }
+            using var ms = new MemoryStream();
+            bmp.Save(ms, ImageFormat.Jpeg);
+            return ms.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task SendFile(Req req, Stream o)
+    {
+        var file = new FileInfo(ToWin(Need(req, "path")));
+        if (!file.Exists) throw new SrvEx("Not a file", 404);
+        var total = file.Length;
+        long start = 0, end = total - 1;
+        var partial = false;
+        if (req.H.TryGetValue("range", out var range) && total > 0)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(range.Trim(), "^bytes=(\\d*)-(\\d*)$");
+            if (m.Success)
+            {
+                var a = m.Groups[1].Value;
+                var b = m.Groups[2].Value;
+                if (a.Length > 0)
+                {
+                    start = long.Parse(a);
+                    if (b.Length > 0) end = Math.Min(long.Parse(b), total - 1);
+                }
+                else if (b.Length > 0) start = Math.Max(0, total - long.Parse(b));
+                partial = true;
+                if (start > end || start >= total) throw new SrvEx("Range not satisfiable", 416);
+            }
+        }
+        var len = total == 0 ? 0 : end - start + 1;
+        var head = new StringBuilder(partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+        head.Append("Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n");
+        if (partial) head.Append($"Content-Range: bytes {start}-{end}/{total}\r\n");
+        head.Append($"Content-Length: {len}\r\nConnection: keep-alive\r\n\r\n");
+        await o.WriteAsync(Encoding.ASCII.GetBytes(head.ToString()));
+        if (len > 0)
+        {
+            await using var fs = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 256 * 1024, true);
+            fs.Seek(start, SeekOrigin.Begin);
+            var buf = new byte[256 * 1024];
+            var left = len;
+            while (left > 0)
+            {
+                var n = await fs.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)));
+                if (n <= 0) throw new IOException("file shrank while sending");
+                await o.WriteAsync(buf.AsMemory(0, n));
+                left -= n;
+            }
+        }
+    }
+}

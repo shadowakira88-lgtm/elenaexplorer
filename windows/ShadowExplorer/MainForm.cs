@@ -6,6 +6,8 @@ namespace ShadowExplorer;
 public sealed class MainForm : Form
 {
     private readonly DavServer _dav = new();
+    private readonly PcIdentity _pc = PcIdentity.LoadOrCreate();
+    private PcServer _srv = null!;
     private readonly ListView _list = new();
     private readonly Label _hint = new();
     private readonly NotifyIcon _tray = new();
@@ -17,7 +19,7 @@ public sealed class MainForm : Form
     {
         Text = "Shadow Explorer";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize = new Size(760, 440);
+        ClientSize = new Size(860, 440);
         MinimumSize = new Size(640, 360);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(11, 18, 32);
@@ -67,6 +69,7 @@ public sealed class MainForm : Form
         bar.Controls.Add(MakeButton("Add phone", (_, _) => AddPhone(), false));
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
+        bar.Controls.Add(MakeButton("My PC code (QR)", (_, _) => ShowPcCode(), false));
         bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
 
         _hint.ForeColor = Color.FromArgb(184, 196, 214);
@@ -99,6 +102,9 @@ public sealed class MainForm : Form
             {
                 MessageBox.Show("Could not start the local file server (ports 18742-18761 are busy).", "Shadow Explorer");
             }
+            _srv = new PcServer(_pc);
+            if (!_srv.Start())
+                MessageBox.Show("Phones cannot reach this PC: could not listen on port " + _pc.Port + " (" + _srv.Error + ").", "Shadow Explorer");
             Fill();
             await RefreshStatus();
             _timer.Start();
@@ -114,6 +120,7 @@ public sealed class MainForm : Form
             }
             _timer.Stop();
             _dav.Stop();
+            _srv?.Stop();
             _tray.Visible = false;
         };
     }
@@ -133,6 +140,49 @@ public sealed class MainForm : Form
         b.FlatAppearance.BorderSize = 0;
         b.Click += click;
         return b;
+    }
+
+    private void ShowPcCode()
+    {
+        var code = _pc.MakeCode();
+        var png = new QRCoder.PngByteQRCode(new QRCoder.QRCodeGenerator().CreateQrCode(code, QRCoder.QRCodeGenerator.ECCLevel.L)).GetGraphic(8);
+        using var f = new Form
+        {
+            Text = "My PC code",
+            ClientSize = new Size(500, 640),
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = Color.FromArgb(11, 18, 32),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 10f),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+        };
+        var pic = new PictureBox
+        {
+            Image = Image.FromStream(new MemoryStream(png)),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.White,
+            Location = new Point(40, 16),
+            Size = new Size(420, 420),
+        };
+        var addrs = string.Join("   ", PcIdentity.LanAddresses().Select(a => a + ":" + _pc.Port));
+        var info = new Label
+        {
+            Text = "On the phone: Shadow Explorer > Add device > Scan QR.\nPC name: " + _pc.Name + "\nAddress: " + (addrs.Length == 0 ? "no network found" : addrs) +
+                   "\nPhone and PC must be on the same Wi-Fi/LAN. If Windows asks about the firewall, press Allow.\nAnyone with this code can open the files on this PC - keep it private.",
+            ForeColor = Color.FromArgb(184, 196, 214),
+            Location = new Point(20, 446),
+            Size = new Size(460, 110),
+        };
+        var ro = new CheckBox { Text = "Read only (phones can't change or delete files)", Checked = _pc.ReadOnly, AutoSize = true, Location = new Point(20, 562) };
+        ro.CheckedChanged += (_, _) => { _pc.ReadOnly = ro.Checked; _pc.Save(); };
+        var copy = MakeButton("Copy code", (_, _) => { Clipboard.SetText(code); }, true);
+        copy.Location = new Point(20, 596);
+        var close = MakeButton("Close", (_, _) => f.Close(), false);
+        close.Location = new Point(140, 596);
+        f.Controls.AddRange(new Control[] { pic, info, ro, copy, close });
+        f.ShowDialog(this);
     }
 
     private void ShowMe()
