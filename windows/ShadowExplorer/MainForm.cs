@@ -17,7 +17,7 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Shadow Explorer";
+        Text = "Shadow Explorer  (build " + Updater.CurrentBuild + ")";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ClientSize = new Size(860, 440);
         MinimumSize = new Size(640, 360);
@@ -50,26 +50,28 @@ public sealed class MainForm : Form
         _list.ForeColor = Color.White;
         _list.BorderStyle = BorderStyle.None;
         _list.Font = new Font("Segoe UI", 11f);
-        _list.Columns.Add("Phone", 220);
-        _list.Columns.Add("Status", 140);
-        _list.Columns.Add("Address", 300);
+        _list.Columns.Add("Phone", 150);
+        _list.Columns.Add("Status", 100);
+        _list.Columns.Add("Storage", 360);
+        _list.Columns.Add("Address", 200);
         _list.Location = new Point(16, 84);
-        _list.Size = new Size(ClientSize.Width - 32, ClientSize.Height - 84 - 100);
+        _list.Size = new Size(ClientSize.Width - 32, ClientSize.Height - 84 - 150);
         _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         _list.DoubleClick += (_, _) => Explore();
 
         var bar = new FlowLayoutPanel
         {
-            Location = new Point(16, ClientSize.Height - 90),
-            Size = new Size(ClientSize.Width - 32, 44),
+            Location = new Point(16, ClientSize.Height - 138),
+            Size = new Size(ClientSize.Width - 32, 92),
             Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
-            WrapContents = false,
+            WrapContents = true,
         };
         bar.Controls.Add(MakeButton("Explore", (_, _) => Explore(), true));
         bar.Controls.Add(MakeButton("Add phone", (_, _) => AddPhone(), false));
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
         bar.Controls.Add(MakeButton("My PC code (QR)", (_, _) => ShowPcCode(), false));
+        bar.Controls.Add(MakeButton("Check for update", async (_, _) => await CheckUpdate(true), false));
         bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
 
         _hint.ForeColor = Color.FromArgb(184, 196, 214);
@@ -108,6 +110,7 @@ public sealed class MainForm : Form
             Fill();
             await RefreshStatus();
             _timer.Start();
+            await CheckUpdate(false);
         };
         FormClosing += (_, e) =>
         {
@@ -140,6 +143,41 @@ public sealed class MainForm : Form
         b.FlatAppearance.BorderSize = 0;
         b.Click += click;
         return b;
+    }
+
+    private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
+
+    private bool _updating;
+
+    private async Task CheckUpdate(bool manual)
+    {
+        if (_updating) return;
+        _updating = true;
+        try
+        {
+            var f = await Updater.Check();
+            if (f == null)
+            {
+                if (manual) MessageBox.Show("You already have the newest version (build " + Updater.CurrentBuild + ").", "Shadow Explorer");
+                return;
+            }
+            var ask = MessageBox.Show(
+                "A new version is available (build " + f.Build + ", you have " + Updater.CurrentBuild + ").\nUpdate now? The app restarts.",
+                "Shadow Explorer", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (ask != DialogResult.Yes) return;
+            var say = new Progress<string>(t => _hint.Text = t);
+            await Updater.Install(f, say);
+            _exiting = true;
+            Close();
+        }
+        catch (Exception e)
+        {
+            if (manual) MessageBox.Show("Could not update: " + e.Message, "Shadow Explorer");
+        }
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private void ShowPcCode()
@@ -207,6 +245,7 @@ public sealed class MainForm : Form
         {
             var it = new ListViewItem(p.Name) { Tag = p };
             it.SubItems.Add("checking...");
+            it.SubItems.Add("");
             it.SubItems.Add(p.Addrs.FirstOrDefault() ?? "");
             _list.Items.Add(it);
             if (p.Id == keep) it.Selected = true;
@@ -233,7 +272,9 @@ public sealed class MainForm : Form
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                     var info = await c.Info(true, cts.Token);
                     it.SubItems[1].Text = "Online";
-                    it.SubItems[2].Text = c.BaseAddress ?? "";
+                    it.SubItems[2].Text = string.Join("   |   ", info.Roots.Select(r => r.Total > 0
+                        ? $"{r.Label}: {Gb(r.Free)} free of {Gb(r.Total)}" : r.Label));
+                    it.SubItems[3].Text = c.BaseAddress ?? "";
                     if (info.Name != p.Name && info.Name.Length > 0)
                     {
                         p.Name = info.Name;
@@ -244,7 +285,7 @@ public sealed class MainForm : Form
                 catch (Exception e)
                 {
                     it.SubItems[1].Text = "Not reachable";
-                    it.SubItems[2].Text = e is PhoneException ? e.Message : p.Addrs.FirstOrDefault() ?? "";
+                    it.SubItems[3].Text = e is PhoneException ? e.Message : p.Addrs.FirstOrDefault() ?? "";
                 }
             }
         }

@@ -13,7 +13,7 @@ public sealed class PhoneException : Exception
     public PhoneException(string msg, int status) : base(msg) { Status = status; }
 }
 
-public sealed record RootInfo(string Path, string Label);
+public sealed record RootInfo(string Path, string Label, long Total = 0, long Free = 0);
 public sealed record PhoneInfo(string Id, string Name, bool ReadOnly, List<RootInfo> Roots, List<string> Addrs);
 public sealed record Entry(string Name, bool IsDir, long Size, long MTime);
 
@@ -166,7 +166,9 @@ public sealed class PhoneClient
         var roots = new List<RootInfo>();
         if (e.TryGetProperty("roots", out var ra))
             foreach (var x in ra.EnumerateArray())
-                roots.Add(new RootInfo(x.GetProperty("p").GetString() ?? "", x.GetProperty("l").GetString() ?? "Storage"));
+                roots.Add(new RootInfo(x.GetProperty("p").GetString() ?? "", x.GetProperty("l").GetString() ?? "Storage",
+                    x.TryGetProperty("t", out var tt) && tt.TryGetInt64(out var tv) ? tv : 0,
+                    x.TryGetProperty("f", out var ff) && ff.TryGetInt64(out var fv) ? fv : 0));
         var addrs = new List<string>();
         if (e.TryGetProperty("addrs", out var aa))
             foreach (var x in aa.EnumerateArray()) if (x.GetString() is { } s) addrs.Add(s);
