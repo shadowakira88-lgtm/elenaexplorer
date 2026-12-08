@@ -71,6 +71,7 @@ public sealed class MainForm : Form
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
         bar.Controls.Add(MakeButton("My PC code (QR)", (_, _) => ShowPcCode(), false));
+        bar.Controls.Add(MakeButton("Settings", (_, _) => ShowSettings(), false));
         bar.Controls.Add(MakeButton("Check for update", async (_, _) => await CheckUpdate(true), false));
         bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
 
@@ -146,6 +147,65 @@ public sealed class MainForm : Form
     }
 
     private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
+
+    private void ShowSettings()
+    {
+        using var f = new Form
+        {
+            Text = "Settings",
+            ClientSize = new Size(480, 300),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Color.FromArgb(11, 18, 32),
+            ForeColor = Color.White,
+            Font = Font,
+        };
+        var l1 = new Label { Text = "PC name (shown on the phone)", AutoSize = true, Location = new Point(16, 16) };
+        var name = new TextBox { Text = _pc.Name, Location = new Point(16, 40), Width = 440 };
+        var l2 = new Label { Text = "Port phones use to reach this PC (1024-65535)", AutoSize = true, Location = new Point(16, 80) };
+        var port = new NumericUpDown { Minimum = 1024, Maximum = 65535, Value = Math.Clamp(_pc.Port, 1024, 65535), Location = new Point(16, 104), Width = 120 };
+        var ro = new CheckBox { Text = "Read only (phones can't change or delete files)", Checked = _pc.ReadOnly, AutoSize = true, Location = new Point(16, 148) };
+        var note = new Label
+        {
+            Text = "If you change the port or the name, show the QR again (My PC code) and scan it on the phone to pair again.\nIf the phone is outside your home Wi-Fi, forward this port on the router to this PC.",
+            ForeColor = Color.FromArgb(184, 196, 214),
+            Location = new Point(16, 182),
+            Size = new Size(440, 56),
+        };
+        var save = MakeButton("Save", (_, _) =>
+        {
+            var n = name.Text.Trim();
+            if (n.Length == 0) n = Environment.MachineName;
+            var changed = n != _pc.Name || (int)port.Value != _pc.Port;
+            _pc.Name = n;
+            _pc.ReadOnly = ro.Checked;
+            var newPort = (int)port.Value;
+            if (newPort != _pc.Port)
+            {
+                var old = _pc.Port;
+                _srv.Stop();
+                _pc.Port = newPort;
+                _srv = new PcServer(_pc);
+                if (!_srv.Start())
+                {
+                    MessageBox.Show("Port " + newPort + " cannot be used (" + _srv.Error + "). Going back to " + old + ".", "Shadow Explorer");
+                    _pc.Port = old;
+                    _srv = new PcServer(_pc);
+                    _srv.Start();
+                }
+            }
+            _pc.Save();
+            f.DialogResult = DialogResult.OK;
+            if (changed) MessageBox.Show("Saved. Press My PC code (QR) and scan it again on the phone.", "Shadow Explorer");
+        }, true);
+        save.Location = new Point(16, 250);
+        var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
+        cancel.Location = new Point(100, 250);
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, note, save, cancel });
+        f.ShowDialog(this);
+    }
 
     private bool _updating;
 
