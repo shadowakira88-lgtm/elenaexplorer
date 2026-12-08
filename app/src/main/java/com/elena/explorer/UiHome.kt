@@ -109,23 +109,34 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
             peers.forEach { p ->
                 val addr = online[p.id]
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(10.dp)
-                            .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, fontWeight = FontWeight.Bold)
-                        Text(addr ?: "not reachable right now", fontSize = 12.sp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(addr ?: "not reachable right now", fontSize = 12.sp)
+                        }
                     }
-                    TextButton(onClick = {
-                        Panes.b.switchTo(RemoteSource(p.id))
-                        go(Screen.Explorer)
-                    }) { Text("Browse") }
-                    TextButton(onClick = { go(Screen.Apps(p.id)) }, enabled = addr != null) { Text("Apps") }
-                    TextButton(onClick = { removing = p }) { Text("Remove") }
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            Panes.b.switchTo(RemoteSource(p.id))
+                            go(Screen.Explorer)
+                        }, Modifier.weight(1f)) { Text("Browse") }
+                        TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
+                        TextButton(onClick = { removing = p }, Modifier.weight(1f)) {
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

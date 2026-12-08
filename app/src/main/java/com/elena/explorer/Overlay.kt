@@ -229,30 +229,30 @@ fun DropdownMenuItem(text: @Composable () -> Unit, onClick: () -> Unit) {
 
 @Composable
 private fun Key(label: String, modifier: Modifier = Modifier, accent: Boolean = false, onClick: () -> Unit) {
-    var f by remember { mutableStateOf(false) }
+    var hi by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
     val cs = MaterialTheme.colorScheme
     Box(
         modifier
             .height(40.dp)
-            .kpNav(onClick, shape = shape)
-            .onFocusChanged { f = it.isFocused }
+            .kpNav(onClick, shape = shape, onCur = { hi = it })
             .clip(shape)
             .background(
                 when {
-                    f -> cs.primary
+                    hi -> Color.White
                     accent -> cs.primary.copy(alpha = 0.35f)
                     else -> cs.surfaceVariant
                 },
             )
-            .then(if (f) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .then(if (hi) Modifier.border(3.dp, cs.primary, shape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             fontSize = if (label.length > 2) 12.sp else 16.sp,
-            color = if (f) cs.onPrimary else cs.onSurface,
+            color = if (hi) Color.Black else cs.onSurface,
+            fontWeight = if (hi) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Clip,
         )

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,8 +111,12 @@ object KNav {
         if (cur.onDir?.invoke(dir) == true) return
         val cx = cur.rect.center.x
         val cy = cur.rect.center.y
+        // Prefer what is straight ahead: for up/down an item that overlaps this one horizontally,
+        // for left/right one that overlaps vertically. Only when nothing is straight ahead, look at the diagonals.
         var best: Item? = null
         var bestScore = Float.MAX_VALUE
+        var bestAhead: Item? = null
+        var bestAheadScore = Float.MAX_VALUE
         for (o in c) {
             if (o === cur) continue
             val dx = o.rect.center.x - cx
@@ -124,13 +129,25 @@ object KNav {
             }
             if (primary <= 2f) continue
             val secondary = if (dir < 2) Math.abs(dx) else Math.abs(dy)
+            val ahead = if (dir < 2) {
+                o.rect.left < cur.rect.right - 2f && o.rect.right > cur.rect.left + 2f
+            } else {
+                o.rect.top < cur.rect.bottom - 2f && o.rect.bottom > cur.rect.top + 2f
+            }
+            if (ahead) {
+                val s = primary * 3f + secondary
+                if (s < bestAheadScore) {
+                    bestAheadScore = s
+                    bestAhead = o
+                }
+            }
             val score = primary + 2f * secondary
             if (score < bestScore) {
                 bestScore = score
                 best = o
             }
         }
-        best?.let { select(it) }
+        (bestAhead ?: best)?.let { select(it) }
     }
 
     fun confirm() {
@@ -149,7 +166,13 @@ val LocalNavLayer = compositionLocalOf { 0 }
 
 /** Makes an element reachable with the keypad. Put it on buttons, switches, rows and keys. */
 @Composable
-fun Modifier.kpNav(onClick: () -> Unit, enabled: Boolean = true, shape: Shape = RoundedCornerShape(12.dp), onDir: ((Int) -> Boolean)? = null): Modifier {
+fun Modifier.kpNav(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(12.dp),
+    onDir: ((Int) -> Boolean)? = null,
+    onCur: ((Boolean) -> Unit)? = null,
+): Modifier {
     val layer = LocalNavLayer.current
     val item = remember { KNav.newItem() }
     val latest by rememberUpdatedState(onClick)
@@ -166,11 +189,16 @@ fun Modifier.kpNav(onClick: () -> Unit, enabled: Boolean = true, shape: Shape = 
     }
     val cur = KNav.active && KNav.current == item.id
     val prim = MaterialTheme.colorScheme.primary
+    // A widget that draws its own highlight (the keyboard keys) asks to be told instead.
+    if (onCur != null) {
+        val latestCur by rememberUpdatedState(onCur)
+        SideEffect { latestCur(cur) }
+    }
     return this
         .bringIntoViewRequester(bring)
         .onGloballyPositioned { item.rect = Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
         .then(
-            if (cur) Modifier.background(prim.copy(alpha = 0.30f), shape).border(3.dp, Color.White, shape) else Modifier,
+            if (cur && onCur == null) Modifier.background(prim.copy(alpha = 0.30f), shape).border(3.dp, Color.White, shape) else Modifier,
         )
 }
 
