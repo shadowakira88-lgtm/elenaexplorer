@@ -625,18 +625,19 @@ private fun Modifier.swipeNav(enabled: () -> Boolean, onSwipe: (Int) -> Unit): M
 }
 
 /**
- * View mode for a video: the video is split into 6 equal parts and the first 2 seconds of each part are
- * previewed, one part at a time (a 60 minute video: 0, 10, 20, 30, 40 and 50 minutes). Tap one to open the video.
+ * View mode for a video: ONE landscape box (the phone stays portrait). The video is split into 6 equal parts and the
+ * first 2 seconds of each part are shown in turn in that same box (a 60 minute video: 0, 10, 20, 30, 40, 50 minutes).
+ * Tap the box to play the video; tap a time under it to jump to that part.
  */
 @Composable
 private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
     val n = 6
     val ctx = LocalContext.current
-    val views = remember(e.path) { arrayOfNulls<TextureView>(n) }
     var active by remember(e.path) { mutableStateOf(0) }
+    var startAt by remember(e.path) { mutableStateOf(0) }
     var durMs by remember(e.path) { mutableStateOf(0L) }
-    val stills = remember(e.path) { mutableStateListOf<androidx.compose.ui.graphics.ImageBitmap?>().apply { repeat(n) { add(null) } } }
-    val base by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e.path) { value = Thumbs.load(src, e) }
+    var ready by remember(e.path) { mutableStateOf(false) }
+    var ratio by remember(e.path) { mutableFloatStateOf(16f / 9f) }
     val player by produceState<ExoPlayer?>(null, e.path) {
         var made: ExoPlayer? = null
         try {
@@ -656,6 +657,15 @@ private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
             val p = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(factory).setLoadControl(lc).build()
             made = p
             p.volume = 0f
+            p.addListener(object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    ready = true
+                }
+
+                override fun onVideoSizeChanged(v: VideoSize) {
+                    if (v.width > 0 && v.height > 0) ratio = v.width * v.pixelWidthHeightRatio / v.height
+                }
+            })
             p.setMediaItem(MediaItem.fromUri(uri))
             p.prepare()
             value = p
@@ -665,9 +675,9 @@ private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
         }
         awaitDispose { made?.release() }
     }
-    LaunchedEffect(player) {
+    LaunchedEffect(player, startAt) {
         val p = player ?: return@LaunchedEffect
-        var d = 0L
+        var d = durMs
         var guard = 0
         while (d <= 0L && guard < 300) {
             delay(200)
@@ -676,11 +686,9 @@ private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
         }
         if (d <= 0L) return@LaunchedEffect
         durMs = d
-        var i = 0
+        var i = startAt
         while (true) {
             active = i
-            val tv = views[i]
-            if (tv != null) p.setVideoTextureView(tv)
             val start = d * i / n
             p.seekTo(start)
             p.play()
@@ -694,46 +702,54 @@ private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
                 delay(100)
                 t++
             }
-            try {
-                if (tv != null && tv.width > 0 && tv.isAvailable) tv.getBitmap(tv.width / 2, tv.height / 2)?.let { stills[i] = it.asImageBitmap() }
-            } catch (ex: Exception) {
-            }
-            p.pause()
             i = (i + 1) % n
         }
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxSize().padding(top = 72.dp, start = 10.dp, end = 10.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Text("6 previews of 2 seconds - tap one to play the video", color = Color(0xFFB8C4D6), fontSize = 12.sp)
-        for (i in 0 until n) {
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(shape)
-                    .background(Color(0xFF101820))
-                    .then(if (active == i && durMs > 0) Modifier.border(2.dp, Color(0xFF0A84FF), shape) else Modifier)
-                    .kpNav(onOpen, shape = shape)
-                    .clickable(onClick = onOpen),
-                contentAlignment = Alignment.Center,
-            ) {
-                val img = stills[i] ?: base
-                if (img != null) Image(bitmap = img, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(shape)
+                .background(Color(0xFF101820))
+                .kpNav(onOpen, shape = shape)
+                .clickable(onClick = onOpen),
+            contentAlignment = Alignment.Center,
+        ) {
+            val p = player
+            if (p != null) {
+                val fit = if (ratio > 16f / 9f) Modifier.fillMaxWidth().aspectRatio(ratio) else Modifier.fillMaxHeight().aspectRatio(ratio)
                 AndroidView(
-                    factory = { c -> TextureView(c).also { views[i] = it } },
-                    modifier = Modifier.fillMaxSize().graphicsLayer(alpha = if (active == i) 1f else 0f),
+                    factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
+                    modifier = fit,
                 )
-                Text(
-                    if (durMs > 0) fmtTime(durMs * i / n) else "...",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-                Text("▶", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+            if (!ready) Text("Loading preview...", color = Color(0xFFB8C4D6), fontSize = 13.sp)
+            Text("▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 9.dp, vertical = 3.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0 until n) {
+                val on = active == i && durMs > 0
+                val pill = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(pill)
+                        .background(if (on) Color(0xFF0A84FF) else Color(0x55FFFFFF))
+                        .kpNav({ startAt = i }, shape = pill)
+                        .clickable { startAt = i }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("${i + 1}", color = Color.White, fontSize = 13.sp)
+                    Text(if (durMs > 0) fmtTime(durMs * i / n) else "-", color = Color.White, fontSize = 10.sp, maxLines = 1)
+                }
             }
         }
+        Text("2 seconds from each of 6 parts of the video. Tap the picture to play the video.", color = Color(0xFFB8C4D6), fontSize = 12.sp)
     }
 }
