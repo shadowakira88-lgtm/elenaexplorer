@@ -729,27 +729,6 @@ private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
                 )
             }
             if (!ready) Text("Loading preview...", color = Color(0xFFB8C4D6), fontSize = 13.sp)
-            Text("▶", color = Color.White, fontSize = 22.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 9.dp, vertical = 3.dp))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (i in 0 until n) {
-                val on = active == i && durMs > 0
-                val pill = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(pill)
-                        .background(if (on) Color(0xFF0A84FF) else Color(0x55FFFFFF))
-                        .kpNav({ startAt = i }, shape = pill)
-                        .clickable { startAt = i }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("${i + 1}", color = Color.White, fontSize = 13.sp)
-                    Text(if (durMs > 0) fmtTime(durMs * i / n) else "-", color = Color.White, fontSize = 10.sp, maxLines = 1)
-                }
-            }
-        }
-        Text("2 seconds from each of 6 parts of the video. Tap the picture to play the video.", color = Color(0xFFB8C4D6), fontSize = 12.sp)
     }
 }
