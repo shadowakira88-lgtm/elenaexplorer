@@ -26,6 +26,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateListOf
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,9 +92,18 @@ object VideoFs {
 
 /** Full-screen picture / video viewer that floats above the explorer. Left / right arrows go to the next file. */
 @Composable
-fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean, onClose: () -> Unit) {
+fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean, onChanged: () -> Unit = {}, onClose: () -> Unit) {
+    var list by remember { mutableStateOf(items) }
     var idx by remember { mutableStateOf(start.coerceIn(0, maxOf(0, items.size - 1))) }
-    val e = items[idx]
+    var changed by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Bitmap?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val close = {
+        if (changed) onChanged()
+        onClose()
+    }
+    val e = list[idx.coerceIn(0, list.size - 1)]
     val ctx = LocalContext.current
     val isVideo = Thumbs.kindOf(e.name) == 2
     val zoom = remember(idx) { Zoom() }
@@ -98,7 +114,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
     val want = playNow && fs
     LaunchedEffect(want) { VideoFs.on = want }
     DisposableEffect(Unit) { onDispose { VideoFs.on = false } }
-    BackHandler { onClose() }
+    BackHandler { close() }
     LaunchedEffect(idx) {
         delay(250)
         KNav.ensureCurrent()
@@ -109,7 +125,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 .fillMaxSize()
                 .background(Color.Black)
                 .pointerInput(Unit) { detectTapGestures { } }
-                .swipeNav({ if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, items.size - 1) },
+                .swipeNav({ if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, list.size - 1) },
         ) {
             AnimatedContent(
                 targetState = idx,
@@ -123,7 +139,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 },
                 label = "media",
             ) { i ->
-                val ee = items[i]
+                val ee = list.getOrNull(i) ?: return@AnimatedContent
                 if (Thumbs.kindOf(ee.name) == 2) {
                     key(ee.path, mode) {
                         if (!mode) {
@@ -148,16 +164,35 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 Modifier.fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VBtn("✕", onClose)
+                VBtn("✕", close)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(e.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${idx + 1} / ${items.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
                 }
                 if (playNow) VBtn(if (fs) "▭" else "⛶", { fs = !fs })
+                if (!isVideo) {
+                    VBtn("✎", {
+                        scope.launch {
+                            try {
+                                toast("Opening editor...")
+                                val b = loadFull(ctx, src, e)
+                                if (b == null) toast("Cannot edit this picture") else editing = b
+                            } catch (ex: kotlinx.coroutines.CancellationException) {
+                                throw ex
+                            } catch (ex: Exception) {
+                                toast(ex.message ?: "Cannot edit this picture")
+                            }
+                        }
+                    })
+                    Spacer(Modifier.width(6.dp))
+                }
+                VBtn("⤴", { shareFile(ctx, src, e) })
+                Spacer(Modifier.width(6.dp))
+                VBtn("🗑", { askDelete = true })
             }
             // previous / next
             if (idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
-            if (idx < items.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { VBtn("▶", { idx++ }, big = true) }
+            if (idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { VBtn("▶", { idx++ }, big = true) }
 
             if (!isVideo) {
                 Row(
@@ -176,7 +211,48 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                     }
                 }
             }
+            editing?.let { b ->
+                ImageEditor(src, e, b, onClose = { editing = null }, onSaved = { ne ->
+                    editing = null
+                    changed = true
+                    list = list.toMutableList().also { it.add(idx + 1, ne) }
+                    idx += 1
+                })
+            }
         }
+    }
+    if (askDelete) {
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text("Delete ${e.name}?") },
+            text = { Text("This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDelete = false
+                    val target = e
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { src.delete(target.path, false) }
+                            changed = true
+                            toast("Deleted ${target.name}")
+                            val nl = list.filter { it.path != target.path }
+                            if (nl.isEmpty()) {
+                                onChanged()
+                                onClose()
+                            } else {
+                                idx = idx.coerceAtMost(nl.size - 1)
+                                list = nl
+                            }
+                        } catch (ex: kotlinx.coroutines.CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            toast("Cannot delete: " + (ex.message ?: ex.toString()))
+                        }
+                    }
+                }) { Text("Delete", color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -548,31 +624,22 @@ private fun Modifier.swipeNav(enabled: () -> Boolean, onSwipe: (Int) -> Unit): M
     }
 }
 
-/** View mode for a video: four silent 2-second previews from different places in it. Tap one to open the video. */
+/**
+ * View mode for a video: the video is split into 6 equal parts and the first 2 seconds of each part are
+ * previewed, one part at a time (a 60 minute video: 0, 10, 20, 30, 40 and 50 minutes). Tap one to open the video.
+ */
 @Composable
 private fun PreviewGrid(src: FileSource, e: FEntry, onOpen: () -> Unit) {
-    val fr = listOf(0.12f, 0.37f, 0.62f, 0.87f)
-    Column(Modifier.fillMaxSize().padding(top = 64.dp, start = 6.dp, end = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (r in 0..1) {
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (c in 0..1) {
-                    val n = r * 2 + c
-                    Box(Modifier.weight(1f).fillMaxHeight()) { PreviewTile(src, e, fr[n], n, onOpen) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewTile(src: FileSource, e: FEntry, frac: Float, n: Int, onOpen: () -> Unit) {
+    val n = 6
     val ctx = LocalContext.current
-    val still by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e.path) { value = Thumbs.load(src, e) }
-    var shown by remember(e.path, frac) { mutableStateOf(false) }
-    val player by produceState<ExoPlayer?>(null, e.path, frac) {
+    val views = remember(e.path) { arrayOfNulls<TextureView>(n) }
+    var active by remember(e.path) { mutableStateOf(0) }
+    var durMs by remember(e.path) { mutableStateOf(0L) }
+    val stills = remember(e.path) { mutableStateListOf<androidx.compose.ui.graphics.ImageBitmap?>().apply { repeat(n) { add(null) } } }
+    val base by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e.path) { value = Thumbs.load(src, e) }
+    val player by produceState<ExoPlayer?>(null, e.path) {
         var made: ExoPlayer? = null
         try {
-            delay(250L * n) // start the four one after the other
             val rf = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
             val uri: Uri
             val factory: DefaultMediaSourceFactory
@@ -591,7 +658,6 @@ private fun PreviewTile(src: FileSource, e: FEntry, frac: Float, n: Int, onOpen:
             p.volume = 0f
             p.setMediaItem(MediaItem.fromUri(uri))
             p.prepare()
-            p.playWhenReady = true
             value = p
         } catch (ex: kotlinx.coroutines.CancellationException) {
             throw ex
@@ -601,46 +667,73 @@ private fun PreviewTile(src: FileSource, e: FEntry, frac: Float, n: Int, onOpen:
     }
     LaunchedEffect(player) {
         val p = player ?: return@LaunchedEffect
-        p.addListener(object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                shown = true
-            }
-        })
-        var startAt = -1L
+        var d = 0L
+        var guard = 0
+        while (d <= 0L && guard < 300) {
+            delay(200)
+            d = p.duration.takeIf { it > 0 } ?: 0L
+            guard++
+        }
+        if (d <= 0L) return@LaunchedEffect
+        durMs = d
+        var i = 0
         while (true) {
-            delay(150)
-            val d = p.duration
-            if (d > 0) {
-                if (startAt < 0) {
-                    startAt = (d * frac).toLong()
-                    p.seekTo(startAt)
-                } else if (p.currentPosition >= startAt + 2000 || p.playbackState == Player.STATE_ENDED) {
-                    p.seekTo(startAt)
-                    p.play()
-                }
+            active = i
+            val tv = views[i]
+            if (tv != null) p.setVideoTextureView(tv)
+            val start = d * i / n
+            p.seekTo(start)
+            p.play()
+            var t = 0
+            while (t < 80 && !(p.playbackState == Player.STATE_READY && p.currentPosition >= start + 200)) {
+                delay(100)
+                t++
             }
+            t = 0
+            while (t < 30 && p.currentPosition < start + 2000) {
+                delay(100)
+                t++
+            }
+            try {
+                if (tv != null && tv.width > 0 && tv.isAvailable) tv.getBitmap(tv.width / 2, tv.height / 2)?.let { stills[i] = it.asImageBitmap() }
+            } catch (ex: Exception) {
+            }
+            p.pause()
+            i = (i + 1) % n
         }
     }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(Color(0xFF101820))
-            .kpNav(onOpen, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .clickable(onClick = onOpen),
-        contentAlignment = Alignment.Center,
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 64.dp, start = 10.dp, end = 10.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val st = still
-        if (st != null && !shown) {
-            Image(bitmap = st, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        Text("6 previews of 2 seconds - tap one to play the video", color = Color(0xFFB8C4D6), fontSize = 12.sp)
+        for (i in 0 until n) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(shape)
+                    .background(Color(0xFF101820))
+                    .then(if (active == i && durMs > 0) Modifier.border(2.dp, Color(0xFF0A84FF), shape) else Modifier)
+                    .kpNav(onOpen, shape = shape)
+                    .clickable(onClick = onOpen),
+                contentAlignment = Alignment.Center,
+            ) {
+                val img = stills[i] ?: base
+                if (img != null) Image(bitmap = img, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                AndroidView(
+                    factory = { c -> TextureView(c).also { views[i] = it } },
+                    modifier = Modifier.fillMaxSize().graphicsLayer(alpha = if (active == i) 1f else 0f),
+                )
+                Text(
+                    if (durMs > 0) fmtTime(durMs * i / n) else "...",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+                Text("▶", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
         }
-        val p = player
-        if (p != null) {
-            AndroidView(
-                factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Text("▶", color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }

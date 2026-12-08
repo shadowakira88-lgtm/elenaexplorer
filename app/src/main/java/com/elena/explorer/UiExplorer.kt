@@ -591,7 +591,10 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
         )
-        is Dlg.Viewer -> MediaViewer(d.src, d.items, d.start, d.full) { dlg = null }
+        is Dlg.Viewer -> MediaViewer(d.src, d.items, d.start, d.full, onChanged = {
+            Panes.a.refresh()
+            Panes.b.refresh()
+        }) { dlg = null }
         is Dlg.Info -> AlertDialog(
             onDismissRequest = { dlg = null },
             title = { Text(d.e.name) },
