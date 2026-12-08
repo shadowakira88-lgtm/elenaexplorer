@@ -124,6 +124,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         Panes.b.switchTo(RemoteSource(p.id))
                         go(Screen.Explorer)
                     }) { Text("Browse") }
+                    TextButton(onClick = { go(Screen.Apps(p.id)) }, enabled = addr != null) { Text("Apps") }
                     TextButton(onClick = { removing = p }) { Text("Remove") }
                 }
             }

@@ -9,6 +9,7 @@ import okhttp3.Response
 import okio.BufferedSink
 import okio.source
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
@@ -113,6 +114,47 @@ class RemoteSource(private val peerId: String) : FileSource {
 
     override fun copyWithin(from: String, to: String) {
         exec("POST", "copy", listOf("path" to from, "to" to to)).close()
+    }
+
+    // ---- apps on the other device ----
+
+    fun infoJson(): JSONObject = json(exec("GET", "info"))
+
+    /** Installed apps: {platform, apps:[{n,p,v,c,s}], canInstall}. */
+    fun apps(): JSONObject = json(exec("GET", "apps"))
+
+    fun installStatus(pkg: String): JSONObject = json(exec("GET", "install-status", listOf("pkg" to pkg)))
+
+    fun launch(pkg: String) {
+        exec("POST", "launch", listOf("pkg" to pkg)).close()
+    }
+
+    /** Sends an installer file to the other device (the device decides what to do with it). */
+    fun pushInstall(file: File, params: List<Pair<String, String>>, onProgress: (Float) -> Unit) {
+        val total = file.length()
+        val body = object : RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = total
+            override fun writeTo(sink: BufferedSink) {
+                file.inputStream().use { ins ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    var last = 0L
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        sink.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (total > 0 && now - last > 150) {
+                            last = now
+                            onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+        }
+        exec("PUT", "install", params, body, retry = false).close()
     }
 
     /** Direct address of a file on the other phone (for streaming video). */

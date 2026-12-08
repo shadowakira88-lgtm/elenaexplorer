@@ -71,6 +71,20 @@ public static class Updater
                 }
             }
         }
+        Swap(exe, neu);
+    }
+
+    /// <summary>A new exe received from a paired phone: copies it next to this exe and swaps it in after exit.</summary>
+    public static void ApplyFile(string source)
+    {
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot find this program");
+        var neu = Path.Combine(Path.GetDirectoryName(exe)!, "ShadowExplorer.new");
+        File.Copy(source, neu, true);
+        Swap(exe, neu);
+    }
+
+    private static void Swap(string exe, string neu)
+    {
         if (new FileInfo(neu).Length < 1_000_000) throw new IOException("The downloaded file is too small, try again");
 
         var cmd = Path.Combine(Path.GetTempPath(), "shadowexplorer-update.cmd");

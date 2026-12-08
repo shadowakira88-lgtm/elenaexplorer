@@ -105,7 +105,7 @@ public sealed class MainForm : Form
             {
                 MessageBox.Show("Could not start the local file server (ports 18742-18761 are busy).", "Shadow Explorer");
             }
-            _srv = new PcServer(_pc);
+            _srv = MakeServer();
             if (!_srv.Start())
                 MessageBox.Show("Phones cannot reach this PC: could not listen on port " + _pc.Port + " (" + _srv.Error + ").", "Shadow Explorer");
             Fill();
@@ -187,12 +187,12 @@ public sealed class MainForm : Form
                 var old = _pc.Port;
                 _srv.Stop();
                 _pc.Port = newPort;
-                _srv = new PcServer(_pc);
+                _srv = MakeServer();
                 if (!_srv.Start())
                 {
                     MessageBox.Show("Port " + newPort + " cannot be used (" + _srv.Error + "). Going back to " + old + ".", "Shadow Explorer");
                     _pc.Port = old;
-                    _srv = new PcServer(_pc);
+                    _srv = MakeServer();
                     _srv.Start();
                 }
             }
@@ -208,6 +208,28 @@ public sealed class MainForm : Form
     }
 
     private bool _updating;
+
+    private PcServer MakeServer() => new PcServer(_pc)
+    {
+        ConfirmInstall = (file, app) =>
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            BeginInvoke(() =>
+            {
+                var r = MessageBox.Show(
+                    "A paired device wants to install or update:\n\n" + file +
+                    "\n\nThe file was saved in Downloads\\ElenaApps. Run it now?",
+                    "Shadow Explorer", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                tcs.TrySetResult(r == DialogResult.Yes);
+            });
+            return tcs.Task;
+        },
+        ExitRequested = () => BeginInvoke(() =>
+        {
+            _exiting = true;
+            Close();
+        }),
+    };
 
     private async Task CheckUpdate(bool manual)
     {

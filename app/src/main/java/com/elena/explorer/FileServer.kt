@@ -19,7 +19,7 @@ import javax.net.ssl.SSLSocket
 
 /**
  * Tiny HTTPS file server. Every request needs the secret token from the pairing code.
- * Endpoints: info list stat get put mkdir rename delete copy (all under /api/).
+ * Endpoints: info list stat get put mkdir rename delete copy apps install install-status launch (all under /api/).
  */
 class FileServer(private val port: Int) {
     private class Req(
@@ -217,6 +217,27 @@ class FileServer(private val port: Int) {
                     val e = LocalSource.stat(need(req, "path")) ?: throw SourceException("Not found", 404)
                     sendJson(out, 200, entryJson(e))
                 }
+                "/api/apps" -> {
+                    val pm = App.instance.packageManager
+                    sendJson(
+                        out, 200,
+                        JSONObject().put("platform", "android").put("apps", RemoteApps.list(App.instance))
+                            .put("canInstall", pm.canRequestPackageInstalls()),
+                    )
+                }
+                "/api/install" -> {
+                    if (req.method != "PUT") throw SourceException("Use PUT", 405)
+                    val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    val body = BoundedInput(inp, len)
+                    putBody = body
+                    RemoteApps.receive(App.instance, need(req, "pkg"), len, body)
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/install-status" -> sendJson(out, 200, RemoteApps.statusOf(need(req, "pkg")))
+                "/api/launch" -> {
+                    RemoteApps.launch(App.instance, need(req, "pkg"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/get" -> sendFile(req, out)
                 "/api/thumb" -> {
                     val t = LocalSource.thumb(need(req, "path")) ?: throw SourceException("No preview", 404)
@@ -292,6 +313,7 @@ class FileServer(private val port: Int) {
             .put("id", Prefs.deviceId)
             .put("name", Prefs.deviceName)
             .put("ver", 1)
+            .put("platform", "android")
             .put("ro", Prefs.readOnly)
             .put("roots", roots)
             .put("addrs", JSONArray(ServerState.addresses()))

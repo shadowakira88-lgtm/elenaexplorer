@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Net;
@@ -10,6 +11,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Win32;
 
 namespace ShadowExplorer;
 
@@ -109,6 +111,12 @@ public sealed class PcServer
     private volatile bool _run;
     public string? Error { get; private set; }
     public int Clients;
+
+    /// <summary>Asks the person at this PC (file name, app id) whether a received installer may run. Set by the main window.</summary>
+    public Func<string, string, Task<bool>>? ConfirmInstall { get; set; }
+
+    /// <summary>Called after the exe of this program was replaced by a received one: the program must quit so the swap can finish.</summary>
+    public Action? ExitRequested { get; set; }
 
     public PcServer(PcIdentity id) => _id = id;
 
@@ -342,6 +350,17 @@ public sealed class PcServer
                     await SendJson(o, 200, Entry(i));
                     break;
                 }
+                case "/api/apps":
+                    await SendJson(o, 200, Apps());
+                    break;
+                case "/api/install":
+                    await Install(req, inp, o);
+                    break;
+                case "/api/install-status":
+                    await SendJson(o, 200, new JsonObject { ["state"] = "idle", ["msg"] = "" });
+                    break;
+                case "/api/launch":
+                    throw new SrvEx("Opening apps is not supported on a Windows PC", 404);
                 case "/api/get":
                     await SendFile(req, o);
                     break;
@@ -441,6 +460,121 @@ public sealed class PcServer
         }
     }
 
+    /// <summary>Installed programs (from the Windows uninstall list) plus this program.</summary>
+    private static JsonObject Apps()
+    {
+        var arr = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Shadow Explorer" };
+        arr.Add(new JsonObject
+        {
+            ["n"] = "Shadow Explorer",
+            ["p"] = "com.elena.explorer",
+            ["v"] = "1.0." + Updater.CurrentBuild,
+            ["c"] = Updater.CurrentBuild,
+            ["s"] = false,
+        });
+        var places = new (RegistryKey Hive, string Path)[]
+        {
+            (Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        };
+        foreach (var (hive, path) in places)
+        {
+            try
+            {
+                using var k = hive.OpenSubKey(path);
+                if (k == null) continue;
+                foreach (var sn in k.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var s = k.OpenSubKey(sn);
+                        if (s == null) continue;
+                        var n = s.GetValue("DisplayName") as string;
+                        if (string.IsNullOrWhiteSpace(n)) continue;
+                        if (s.GetValue("SystemComponent") is int sc && sc == 1) continue;
+                        if (!string.IsNullOrEmpty(s.GetValue("ParentKeyName") as string)) continue;
+                        if (!seen.Add(n)) continue;
+                        arr.Add(new JsonObject
+                        {
+                            ["n"] = n,
+                            ["p"] = sn,
+                            ["v"] = s.GetValue("DisplayVersion") as string ?? "",
+                            ["c"] = 0,
+                            ["s"] = false,
+                        });
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+        return new JsonObject { ["platform"] = "windows", ["apps"] = arr, ["canInstall"] = true };
+    }
+
+    /// <summary>
+    /// A paired phone sends an installer (.exe, .msi or .zip). It is saved in Downloads\ElenaApps and only runs
+    /// after the person at this PC says yes. A new ShadowExplorer.exe replaces this program and restarts it.
+    /// </summary>
+    private async Task Install(Req req, Stream inp, SslStream o)
+    {
+        if (req.Method != "PUT") throw new SrvEx("Use PUT", 405);
+        Writable();
+        if (!long.TryParse(req.H.GetValueOrDefault("content-length"), out var len)) throw new SrvEx("Length required", 411);
+        var name = Path.GetFileName(Need(req, "name"));
+        var ext = Path.GetExtension(name).ToLowerInvariant();
+        if (name.Length == 0 || ext is not (".exe" or ".msi" or ".zip"))
+            throw new SrvEx("Only .exe, .msi and .zip files can be installed here", 400);
+        var app = req.Q.GetValueOrDefault("app", "");
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "ElenaApps");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        var tmp = path + ".elxpart";
+        await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, true))
+        {
+            var buf = new byte[256 * 1024];
+            var left = len;
+            while (left > 0)
+            {
+                var n = await inp.ReadAsync(buf, 0, (int)Math.Min(buf.Length, left));
+                if (n <= 0) throw new IOException("Upload interrupted");
+                await fs.WriteAsync(buf.AsMemory(0, n));
+                left -= n;
+            }
+        }
+        File.Move(tmp, path, true);
+
+        var ask = ConfirmInstall ?? throw new SrvEx("This PC cannot ask for permission right now", 500);
+        var question = ask(name, app);
+        var done = await Task.WhenAny(question, Task.Delay(TimeSpan.FromSeconds(100)));
+        if (done != question) throw new SrvEx("Nobody answered on the PC (the file is saved in Downloads\\ElenaApps)", 408);
+        if (!await question) throw new SrvEx("Declined on the PC (the file is saved in Downloads\\ElenaApps)", 403);
+
+        var self = app == "com.elena.explorer" && name.Equals("ShadowExplorer.exe", StringComparison.OrdinalIgnoreCase);
+        if (self)
+        {
+            Updater.ApplyFile(path);
+        }
+        else if (ext == ".zip")
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
+        }
+        else
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = dir });
+        }
+        await SendJson(o, 200, new JsonObject { ["ok"] = true, ["restart"] = self });
+        if (self)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(800);
+                ExitRequested?.Invoke();
+            });
+        }
+    }
+
     private static void CopyDir(string a, string b)
     {
         Directory.CreateDirectory(b);
@@ -467,6 +601,7 @@ public sealed class PcServer
             ["id"] = _id.Id,
             ["name"] = _id.Name,
             ["ver"] = 1,
+            ["platform"] = "windows",
             ["ro"] = _id.ReadOnly,
             ["roots"] = roots,
             ["addrs"] = new JsonArray(PcIdentity.LanAddresses().Select(a => (JsonNode?)JsonValue.Create($"{a}:{_id.Port}")).ToArray()),

@@ -106,6 +106,7 @@ sealed class Screen {
     object Settings : Screen()
     object MyCode : Screen()
     object AddDevice : Screen()
+    data class Apps(val peerId: String) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -395,6 +396,7 @@ fun Root() {
                         is Screen.Settings -> SettingsScreen(onBack = goHome)
                         is Screen.MyCode -> MyCodeScreen(onBack = goHome)
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
+                        is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
                     }
                 }
                 OverlayLayers()
