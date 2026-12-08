@@ -277,24 +277,52 @@ object Transfers {
                             }
                             current = nameOf(it.src)
                             push(true)
-                            try {
-                                src.openRead(it.src).use { ins ->
-                                    dst.write(
-                                        it.dst, it.size, it.mtime,
-                                        Counting(ins, { cancelFlag }) { n ->
-                                            done += n
-                                            push(false)
-                                        },
+                            var attempt = 0
+                            while (true) {
+                                attempt++
+                                var got = 0L
+                                try {
+                                    src.openRead(it.src).use { ins ->
+                                        dst.write(
+                                            it.dst, it.size, it.mtime,
+                                            Counting(ins, { cancelFlag }) { n ->
+                                                got += n
+                                                done += n
+                                                push(false)
+                                            },
+                                        )
+                                    }
+                                    if (move) src.delete(it.src, false)
+                                    filesDone++
+                                    break
+                                } catch (c: Cancelled) {
+                                    throw c
+                                } catch (ex: Exception) {
+                                    if (cancelFlag) throw Cancelled()
+                                    done -= got
+                                    val status = (ex as? SourceException)?.status ?: 0
+                                    // a lost connection is worth another try; a refusal (403, 404, 409...) is not
+                                    val again = attempt < 3 && (ex is IOException) && (status == 0 || status >= 500)
+                                    AppLog.add(
+                                        "transfer",
+                                        "FAILED ${nameOf(it.src)} (${it.size} bytes) from ${src.label} to ${dst.label}, attempt $attempt, " +
+                                            "sent $got bytes" + if (again) ", retrying" else "",
+                                        ex,
                                     )
+                                    if (again) {
+                                        current = nameOf(it.src) + " (retry $attempt)"
+                                        push(true)
+                                        try {
+                                            Thread.sleep(1500L * attempt)
+                                        } catch (ie: InterruptedException) {
+                                            throw Cancelled()
+                                        }
+                                        continue
+                                    }
+                                    topFailed = true
+                                    errors += "${nameOf(it.src)}: ${ex.message}" + if (attempt > 1) " (tried $attempt times)" else ""
+                                    break
                                 }
-                                if (move) src.delete(it.src, false)
-                                filesDone++
-                            } catch (c: Cancelled) {
-                                throw c
-                            } catch (ex: Exception) {
-                                if (cancelFlag) throw Cancelled()
-                                topFailed = true
-                                errors += "${nameOf(it.src)}: ${ex.message}"
                             }
                         }
                         if (move && !topFailed) {
@@ -309,6 +337,7 @@ object Transfers {
                 } catch (c: Cancelled) {
                     throw c
                 } catch (ex: Exception) {
+                    AppLog.add("transfer", "FAILED ${top.entry.name}", ex)
                     errors += "${top.entry.name}: ${ex.message}"
                 }
             }

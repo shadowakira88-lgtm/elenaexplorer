@@ -640,7 +640,11 @@ fun TransferBar() {
                 s.errors.take(3).forEach {
                     Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = { Transfers.dismiss() }) { Text("Close") }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Row {
+                    TextButton(onClick = { Transfers.dismiss() }) { Text("Close") }
+                    if (s.errors.isNotEmpty()) TextButton(onClick = { AppLog.share(ctx) }) { Text("Share log to Elena") }
+                }
             }
         }
     }

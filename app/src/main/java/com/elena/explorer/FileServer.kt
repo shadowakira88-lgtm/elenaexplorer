@@ -82,7 +82,8 @@ class FileServer(private val port: Int) {
     private fun serve(sock: SSLSocket) {
         ServerState.clients.value = active.incrementAndGet()
         try {
-            sock.soTimeout = 60_000
+            sock.soTimeout = 180_000
+            sock.keepAlive = true
             sock.tcpNoDelay = true
             val ip = sock.inetAddress?.hostAddress ?: "?"
             val inp = BufferedInputStream(sock.inputStream, 65536)
@@ -99,6 +100,7 @@ class FileServer(private val port: Int) {
             }
         } catch (e: Exception) {
             // connection dropped, handshake failed (wrong cert pinned), timeout...
+            AppLog.add("server", "connection ended: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             try {
                 sock.close()
@@ -277,10 +279,12 @@ class FileServer(private val port: Int) {
             }
             return true
         } catch (e: SourceException) {
+            AppLog.add("server", "${req.method} ${req.path} refused: ${e.status} ${e.message}" + putInfo(putBody))
             drain(putBody, req)
             sendJson(out, if (e.status in 400..499) e.status else 500, err(e.message ?: "Error"))
             return false
         } catch (e: Exception) {
+            AppLog.add("server", "${req.method} ${req.path} failed" + putInfo(putBody), e)
             drain(putBody, req)
             sendJson(out, 500, err(e.message ?: e.toString()))
             return false
@@ -291,6 +295,9 @@ class FileServer(private val port: Int) {
      * An upload failed half way (or was refused before reading it). Swallow what the sender is still
      * sending so it receives our real error message instead of just "Broken pipe".
      */
+    private fun putInfo(b: BoundedInput?): String =
+        if (b == null) "" else " (upload: got ${b.received} of ${b.total} bytes)"
+
     private fun drain(b: BoundedInput?, req: Req) {
         if (b == null) return
         try {
@@ -366,6 +373,9 @@ class FileServer(private val port: Int) {
 
     /** Reads exactly [limit] bytes of the request body, then reports end of stream. */
     private class BoundedInput(private val inner: InputStream, private var left: Long) : InputStream() {
+        val total = left
+        val received get() = total - left
+
         override fun read(): Int {
             if (left <= 0) return -1
             val b = inner.read()

@@ -148,6 +148,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
 
         Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
         OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
+        val logCtx = androidx.compose.ui.platform.LocalContext.current
+        OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }
 
         SectionCard("VR mode") {
             Row(verticalAlignment = Alignment.CenterVertically) {
