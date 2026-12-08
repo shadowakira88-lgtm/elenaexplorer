@@ -60,6 +60,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -718,7 +719,47 @@ fun PaneView(
         val sel = p.entries.filter { it.path in p.selected }
         if (sel.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text("${sel.size} selected", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                val sizeText by produceState("...", p.source, sel.joinToString("|") { it.path }) {
+                    value = "..."
+                    val src = p.source
+                    val items = sel.toList()
+                    value = try {
+                        withContext(Dispatchers.IO) {
+                            var total = 0L
+                            var last = 0L
+                            fun bump(n: Long) {
+                                total += n
+                                val t = System.currentTimeMillis()
+                                if (t - last > 300) {
+                                    last = t
+                                    value = fmtSize(total) + " ..."
+                                }
+                            }
+                            fun walk(e: FEntry) {
+                                if (!isActive) throw CancellationException()
+                                if (!e.dir) {
+                                    bump(e.size)
+                                    return
+                                }
+                                val kids = try {
+                                    src.list(e.path)
+                                } catch (ex: CancellationException) {
+                                    throw ex
+                                } catch (ex: Exception) {
+                                    emptyList()
+                                }
+                                for (k in kids) walk(k)
+                            }
+                            for (e in items) walk(e)
+                            fmtSize(total)
+                        }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        "?"
+                    }
+                }
+                Text("${sel.size} selected - $sizeText", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
                 TextButton(onClick = {
                     Clip.set(p.source, sel, false)
                     p.selected = emptySet()
