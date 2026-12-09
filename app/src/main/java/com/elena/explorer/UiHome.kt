@@ -1,6 +1,7 @@
 package com.elena.explorer
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +72,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
     var showHelp by remember { mutableStateOf(false) }
     var keypadWizard by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Peer?>(null) }
+    var openId by remember { mutableStateOf<String?>(null) }
     var online by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var pingTick by remember { mutableStateOf(0) }
     val port = Prefs.port
@@ -110,32 +112,51 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
             peers.forEach { p ->
                 val addr = online[p.id]
+                val isOpen = openId == p.id
+                val card = RoundedCornerShape(14.dp)
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), card),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .kpNav({ openId = if (isOpen) null else p.id }, shape = card)
+                            .clickable { openId = if (isOpen) null else p.id }
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(
                             Modifier
                                 .size(10.dp)
                                 .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(addr ?: "not reachable right now", fontSize = 12.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
+                        if (isOpen) {
+                            val del = RoundedCornerShape(10.dp)
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .kpNav({ removing = p }, shape = del)
+                                    .clickable { removing = p },
+                                contentAlignment = Alignment.Center,
+                            ) { Text("🗑", fontSize = 20.sp) }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            Panes.b.switchTo(RemoteSource(p.id))
-                            go(Screen.Explorer)
-                        }, Modifier.weight(1f)) { Text("Browse") }
-                        TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
-                        TextButton(onClick = { removing = p }, Modifier.weight(1f)) {
-                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                    if (isOpen) {
+                        Text(
+                            addr ?: "not reachable right now",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 36.dp),
+                        )
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                Panes.b.switchTo(RemoteSource(p.id))
+                                go(Screen.Explorer)
+                            }, Modifier.weight(1f)) { Text("Browse") }
+                            TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
                         }
                     }
                 }
