@@ -495,6 +495,10 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                         if (cur != null || hasSel) {
                             FocusRow({ doAct(Act.COPY) }) { Text("Copy") }
                             FocusRow({ doAct(Act.CUT) }) { Text("Cut") }
+                            FocusRow({
+                                dlg = null
+                                shareFiles(ctx, pane.source, if (hasSel) pane.entries.filter { it.path in pane.selected } else listOfNotNull(cur))
+                            }) { Text("Share") }
                         }
                         if (Clip.items.isNotEmpty() && pane.path != null) {
                             FocusRow({ doAct(Act.PASTE) }) { Text("Paste here (${Clip.items.size})") }
@@ -785,6 +789,8 @@ fun PaneView(
                     startTransfer(p.source, sel, other, true, onDlg)
                     p.selected = emptySet()
                 }) { Text("Move to other") }
+                val shareCtx = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = { shareFiles(shareCtx, p.source, sel) }) { Text("Share") }
                 if (sel.size == 1) TextButton(onClick = { onDlg(Dlg.Rename(p, sel[0])) }) { Text("Rename") }
                 TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }

@@ -104,6 +104,61 @@ fun shareFile(ctx: Context, src: FileSource, e: FEntry) {
     }
 }
 
+/** Shares one or more files (folders are skipped). Files on a paired device are downloaded to the cache first. */
+fun shareFiles(ctx: Context, src: FileSource, list: List<FEntry>) {
+    val files = list.filter { !it.dir }
+    if (files.isEmpty()) {
+        toast(if (list.isEmpty()) "Nothing selected" else "Folders cannot be shared - pick files")
+        return
+    }
+    if (files.size != list.size) toast("Folders are skipped - only files are shared")
+    if (files.size == 1) {
+        shareFile(ctx, src, files[0])
+        return
+    }
+    appScope.launch {
+        try {
+            val locals = ArrayList<File>()
+            if (src.id == "local") {
+                files.forEach { locals += File(it.path) }
+            } else {
+                toast("Preparing ${files.size} files...")
+                withContext(Dispatchers.IO) {
+                    val dir = File(ctx.cacheDir, "share")
+                    dir.deleteRecursively()
+                    dir.mkdirs()
+                    files.forEachIndexed { i, e ->
+                        if (e.size > 300L * 1024 * 1024) {
+                            toast("${e.name} is big - skipped, copy it to this phone first")
+                        } else {
+                            val sub = File(dir, i.toString())
+                            sub.mkdirs()
+                            val out = File(sub, e.name)
+                            src.openRead(e.path).use { ins -> out.outputStream().use { o -> ins.copyTo(o, 256 * 1024) } }
+                            locals += out
+                        }
+                    }
+                }
+            }
+            if (locals.isEmpty()) return@launch
+            val uris = ArrayList(locals.map { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", it) })
+            val kinds = locals.map { mimeOf(it.name) }.distinct()
+            val type = when {
+                kinds.size == 1 -> kinds[0]
+                kinds.all { it.startsWith("image/") } -> "image/*"
+                kinds.all { it.startsWith("video/") } -> "video/*"
+                else -> "*/*"
+            }
+            val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(type)
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (ex: Exception) {
+            toast(ex.message ?: "Cannot share these files")
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 // Picture editor: pen + text, then Save (new copy) or Share without saving
 // ------------------------------------------------------------------------------------------------
