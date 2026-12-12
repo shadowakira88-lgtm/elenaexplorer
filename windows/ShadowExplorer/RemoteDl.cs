@@ -28,6 +28,11 @@ public sealed class DlJob
     public string? Path { get; set; }
     public string? Etag { get; set; }
     public long Created { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    /// <summary>"http" (a file link) or "yt" (a video page read by yt-dlp).</summary>
+    public string Kind { get; set; } = "http";
+    public string Fmt { get; set; } = "best";
+    public string Subs { get; set; } = "";
+    public string Alang { get; set; } = "";
 
     public bool Active => St is "queued" or "running" or "waiting";
 }
@@ -38,7 +43,7 @@ public sealed class DlJob
 /// </summary>
 public static class RemoteDl
 {
-    private sealed class Permanent(string m) : Exception(m);
+    internal sealed class Permanent(string m) : Exception(m);
 
     private static readonly object L = new();
     private static List<DlJob> _jobs = new();
@@ -73,7 +78,9 @@ public static class RemoteDl
         Kick();
     }
 
-    private static void Save(bool force)
+    internal static void Mutate(Action a) { lock (L) a(); }
+
+    internal static void Save(bool force)
     {
         lock (L)
         {
@@ -124,6 +131,10 @@ public static class RemoteDl
             Dir = dir,
             Title = body["title"]?.GetValue<string>() ?? "",
             From = from,
+            Kind = body["kind"]?.GetValue<string>() == "yt" ? "yt" : "http",
+            Fmt = body["fmt"]?.GetValue<string>() is { Length: > 0 } fm ? fm : "best",
+            Subs = body["subs"]?.GetValue<string>() ?? "",
+            Alang = body["alang"]?.GetValue<string>() ?? "",
         };
         var name = body["name"]?.GetValue<string>();
         if (!string.IsNullOrWhiteSpace(name)) job.Name = SafeName(name);
@@ -173,6 +184,7 @@ public static class RemoteDl
         if (j.St != "done")
         {
             try { File.Delete(System.IO.Path.Combine(PcServer.ToWin(j.Dir), $".shadow-{id}.part")); } catch { }
+            try { Directory.Delete(System.IO.Path.Combine(PcServer.ToWin(j.Dir), $".shadow-{id}.work"), true); } catch { }
         }
     }
 
@@ -229,7 +241,7 @@ public static class RemoteDl
             Save(true);
             try
             {
-                await Fetch(j, ct);
+                if (j.Kind == "yt") await RemoteYt.Run(j, ct); else await Fetch(j, ct);
                 return;
             }
             catch (OperationCanceledException)

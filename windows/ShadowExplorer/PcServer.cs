@@ -645,8 +645,9 @@ public sealed class PcServer
         {
             ["id"] = _id.Id,
             ["name"] = _id.Name,
-            ["ver"] = 2,
+            ["ver"] = 3,
             ["dl"] = 1,
+            ["yt"] = 1,
             ["platform"] = "windows",
             ["ro"] = _id.ReadOnly,
             ["roots"] = roots,
