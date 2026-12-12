@@ -42,3 +42,11 @@ on the other phone; the error text says so. Sharing must be ON on the downloadin
 
 The Windows build (`windows/ShadowExplorer/RemoteDl.cs`, wired in `PcServer.cs`) speaks the same `dl-*` API, so a paired PC can be the downloader too.
 Jobs are saved in `%APPDATA%\ShadowExplorer\remote_dl.json`. Folders use the phone-style path (`/C:/Users/me/Downloads`). The Downloads button in the main window lists them with Pause / Resume / Cancel.
+
+### Video pages (yt-dlp)
+
+Since API `ver` 3 (`info` reports `"yt": 1`) Shadow Explorer on Android also bundles yt-dlp + ffmpeg (`RemoteYt.kt`).
+`dl-add` accepts `kind: "yt"` with `url` (the page), `fmt` (`best`, `audio` or `h:<height>`), `subs`, `alang` and `headers`
+(`Referer`, `User-Agent`, `Cookie-Page` = page the cookies belong to, `Cookie` = the browser's cookie header for it).
+The video is built in a hidden `.shadow-<id>.work` folder inside `dir` (yt-dlp continues unfinished parts after Pause/Resume), then moved into `dir`.
+The Windows build has no yt-dlp: Shadow Browser sees no `yt` flag and downloads the page itself, then sends the file.
