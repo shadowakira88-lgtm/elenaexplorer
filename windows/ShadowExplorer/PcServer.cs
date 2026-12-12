@@ -277,7 +277,7 @@ public sealed class PcServer
     }
 
     /// <summary>"/C:/Users/me" -> "C:\Users\me". Only drive paths are valid.</summary>
-    private static string ToWin(string p)
+    internal static string ToWin(string p)
     {
         p = p.Replace('\\', '/');
         if (p.Contains("/../") || p.EndsWith("/..")) throw new SrvEx("Bad path", 400);
@@ -363,6 +363,51 @@ public sealed class PcServer
                     throw new SrvEx("Opening apps is not supported on a Windows PC", 404);
                 case "/api/get":
                     await SendFile(req, o);
+                    break;
+                case "/api/dl-add":
+                {
+                    if (req.Method != "PUT") throw new SrvEx("Use PUT", 405);
+                    if (!long.TryParse(req.H.GetValueOrDefault("content-length"), out var dlen)) throw new SrvEx("Length required", 411);
+                    if (dlen > 256 * 1024) throw new SrvEx("Request too large", 400);
+                    var bb = new byte[dlen];
+                    var got = 0;
+                    while (got < dlen)
+                    {
+                        var n = await inp.ReadAsync(bb, got, (int)(dlen - got));
+                        if (n <= 0) throw new IOException("Request interrupted");
+                        got += n;
+                    }
+                    Writable();
+                    JsonObject body;
+                    try { body = JsonNode.Parse(Encoding.UTF8.GetString(bb)) as JsonObject ?? throw new SrvEx("Bad request", 400); }
+                    catch (JsonException) { throw new SrvEx("Bad request", 400); }
+                    try
+                    {
+                        var dj = RemoteDl.Add(body, req.Q.GetValueOrDefault("from", ""));
+                        await SendJson(o, 200, new JsonObject { ["ok"] = true, ["id"] = dj.Id });
+                    }
+                    catch (InvalidOperationException e) { throw new SrvEx(e.Message, 400); }
+                    break;
+                }
+                case "/api/dl-list":
+                    await SendJson(o, 200, new JsonObject { ["jobs"] = RemoteDl.ListJson() });
+                    break;
+                case "/api/dl-pause":
+                    try { RemoteDl.Pause(Need(req, "id")); } catch (KeyNotFoundException e) { throw new SrvEx(e.Message, 404); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/dl-resume":
+                    Writable();
+                    try { RemoteDl.Resume(Need(req, "id")); } catch (KeyNotFoundException e) { throw new SrvEx(e.Message, 404); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/dl-cancel":
+                    RemoteDl.Cancel(Need(req, "id"));
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/dl-clear":
+                    RemoteDl.ClearFinished();
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
                 case "/api/thumb":
                 {
@@ -600,7 +645,8 @@ public sealed class PcServer
         {
             ["id"] = _id.Id,
             ["name"] = _id.Name,
-            ["ver"] = 1,
+            ["ver"] = 2,
+            ["dl"] = 1,
             ["platform"] = "windows",
             ["ro"] = _id.ReadOnly,
             ["roots"] = roots,

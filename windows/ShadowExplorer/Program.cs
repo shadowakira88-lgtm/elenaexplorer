@@ -14,6 +14,7 @@ internal static class Program
             return;
         }
         ApplicationConfiguration.Initialize();
+        RemoteDl.Init();
         Application.ThreadException += (_, e) => MessageBox.Show(e.Exception.Message, "Shadow Explorer");
         Application.Run(new MainForm());
     }
