@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         Incoming.handle(intent)
+        ExternalView.handle(intent)
         setContent { ElenaTheme { Root() } }
     }
 
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         Incoming.handle(intent)
+        ExternalView.handle(intent)
     }
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -399,6 +401,7 @@ fun Root() {
                         is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
                     }
                 }
+                ExternalView.path?.let { p -> ExternalViewer(p) }
                 OverlayLayers()
                 ToastLayer()
                 OverlayKeySync()
