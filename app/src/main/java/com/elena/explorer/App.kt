@@ -17,6 +17,7 @@ class App : Application() {
         Prefs.init(this)
         Nsd.init(this)
         KeyMap.load()
+        RemoteYt.init(this)
         RemoteDl.init(this)
         Thread { try { Tls.init(this) } catch (e: Exception) { } }.start()
     }

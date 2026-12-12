@@ -83,4 +83,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // yt-dlp + ffmpeg: video pages (YouTube, Instagram, TikTok and 1000+ other sites) downloaded for paired phones
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }

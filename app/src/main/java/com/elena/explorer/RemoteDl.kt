@@ -51,6 +51,11 @@ data class DlJob(
     val path: String? = null,
     val etag: String? = null,
     val created: Long = System.currentTimeMillis(),
+    /** "http" (a file link) or "yt" (a video page, read by yt-dlp). */
+    val kind: String = "http",
+    val fmt: String = "best",
+    val subs: String = "",
+    val alang: String = "",
 ) {
     val active get() = st == "queued" || st == "running" || st == "waiting"
     val shownName get() = path?.let { File(it).name } ?: name ?: title
@@ -62,7 +67,7 @@ data class DlJob(
             .put("name", name ?: JSONObject.NULL).put("hint", hint ?: JSONObject.NULL)
             .put("err", err ?: JSONObject.NULL).put("note", note ?: JSONObject.NULL)
             .put("path", path ?: JSONObject.NULL).put("etag", etag ?: JSONObject.NULL)
-            .put("created", created)
+            .put("created", created).put("kind", kind).put("fmt", fmt).put("subs", subs).put("alang", alang)
         if (withHeaders) {
             val h = JSONObject()
             headers.forEach { (k, v) -> h.put(k, v) }
@@ -85,12 +90,14 @@ data class DlJob(
                 done = o.optLong("done"), total = o.optLong("total"), speed = o.optLong("speed"),
                 err = o.str("err"), note = o.str("note"), path = o.str("path"), etag = o.str("etag"),
                 created = o.optLong("created", System.currentTimeMillis()),
+                kind = o.optString("kind", "http"), fmt = o.optString("fmt", "best"),
+                subs = o.optString("subs", ""), alang = o.optString("alang", ""),
             )
         }
     }
 }
 
-private class DlPermanent(msg: String) : Exception(msg)
+internal class DlPermanent(msg: String) : Exception(msg)
 
 /**
  * Direct downloads that other phones (Shadow Browser) ask this phone to do. This phone fetches the file itself,
@@ -139,9 +146,9 @@ object RemoteDl {
 
     fun activeCount() = jobs.value.count { it.active }
 
-    private fun get(id: String) = jobs.value.firstOrNull { it.id == id }
+    internal fun get(id: String) = jobs.value.firstOrNull { it.id == id }
 
-    private fun upd(id: String, f: DlJob.() -> DlJob) {
+    internal fun upd(id: String, f: DlJob.() -> DlJob) {
         jobs.update { l -> l.map { if (it.id == id) it.f() else it } }
         save()
     }
@@ -189,6 +196,9 @@ object RemoteDl {
             url = url, headers = hs, dir = f.path, name = name,
             title = body.optString("title"), hint = body.optString("hint").takeIf { it.isNotBlank() },
             from = from,
+            kind = if (body.optString("kind") == "yt") "yt" else "http",
+            fmt = body.optString("fmt", "best").ifBlank { "best" },
+            subs = body.optString("subs", ""), alang = body.optString("alang", ""),
         )
         jobs.update { listOf(job) + it }
         save()
@@ -216,7 +226,10 @@ object RemoteDl {
         running[id]?.cancel()
         jobs.update { l -> l.filter { it.id != id } }
         save()
-        if (j.st != "done") scope.launch { File(j.dir, ".shadow-$id.part").delete() }
+        if (j.st != "done") scope.launch {
+            File(j.dir, ".shadow-$id.part").delete()
+            File(j.dir, ".shadow-$id.work").deleteRecursively()
+        }
     }
 
     fun clearFinished() {
@@ -265,7 +278,7 @@ object RemoteDl {
             if (!j.active) return
             upd(id) { copy(st = "running", err = null, note = null) }
             try {
-                fetch(id)
+                if (j.kind == "yt") RemoteYt.run(id) else fetch(id)
                 return
             } catch (e: CancellationException) {
                 throw e
