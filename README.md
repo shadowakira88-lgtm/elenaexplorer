@@ -41,4 +41,4 @@ Limits: direct HTTP files only (no YouTube-style pages, no torrents). Links tied
 on the other phone; the error text says so. Sharing must be ON on the downloading phone.
 
 The Windows build (`windows/ShadowExplorer/RemoteDl.cs`, wired in `PcServer.cs`) speaks the same `dl-*` API, so a paired PC can be the downloader too.
-Jobs are saved in `%APPDATA%\ShadowExplorer\remote_dl.json`. Folders use the phone-style path (`/C:/Users/me/Downloads`). The PC has no list screen for these downloads yet; progress is seen in Shadow Browser.
+Jobs are saved in `%APPDATA%\ShadowExplorer\remote_dl.json`. Folders use the phone-style path (`/C:/Users/me/Downloads`). The Downloads button in the main window lists them with Pause / Resume / Cancel.

@@ -71,6 +71,7 @@ public sealed class MainForm : Form
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
         bar.Controls.Add(MakeButton("My PC code (QR)", (_, _) => ShowPcCode(), false));
+        bar.Controls.Add(MakeButton("Downloads", (_, _) => { using var f = new DownloadsForm(); f.ShowDialog(this); }, false));
         bar.Controls.Add(MakeButton("Settings", (_, _) => ShowSettings(), false));
         bar.Controls.Add(MakeButton("Check for update", async (_, _) => await CheckUpdate(true), false));
         bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
