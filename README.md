@@ -19,3 +19,23 @@ internet.
 GitHub Actions builds a signed APK on every push to `main` and publishes it as a release:
 
 https://github.com/shadowakira88-lgtm/elenaexplorer/releases/latest/download/ElenaExplorer.apk
+
+
+## Remote downloads (Shadow Browser asks, Shadow Explorer downloads)
+
+Shadow Browser can hand a direct download to a paired phone. Shadow Explorer on that phone fetches the file itself
+(HTTP, resumes from a hidden `.shadow-<id>.part` file next to the target after a pause, a lost connection or a restart),
+and Shadow Browser only shows progress and has Pause / Resume / Cancel. The first phone downloads nothing.
+
+API (same TLS + `X-Token` as the rest, all under `/api/`; `info` reports `"ver": 2` and `"dl": 1` when supported):
+
+- `dl-add` (PUT, JSON body): `{url, dir, name?, title?, hint?, headers{}}` -> `{ok, id}`. `dir` is a folder inside this phone's storage.
+  `headers` are sent to the site (Cookie, Referer, User-Agent). `hint` is an extension for files that say nothing about their type.
+  Optional query `from=<name of the asking phone>` is shown in the list.
+- `dl-list` -> `{jobs:[{id,st,done,total,speed,err,note,path,name,title,from,...}]}`. `st` is queued, running, waiting, paused, done or failed.
+- `dl-pause?id`, `dl-resume?id`, `dl-cancel?id` (also deletes the `.part` file), `dl-clear` (forgets finished ones).
+- Jobs are kept in `remote_dl.json` in the app's files, continue after the app restarts, and keep the sharing service alive while active.
+- Home screen shows the list ("Downloads for paired phones") with the same Pause / Resume / Cancel buttons.
+
+Limits: direct HTTP files only (no YouTube-style pages, no torrents). Links tied to the first phone's connection can answer 403
+on the other phone; the error text says so. Sharing must be ON on the downloading phone.

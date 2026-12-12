@@ -167,6 +167,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
         }
 
+        val dls by RemoteDl.jobs.collectAsState()
+        if (dls.isNotEmpty()) RemoteDownloadsCard(dls)
+
         Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
         OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
         val logCtx = androidx.compose.ui.platform.LocalContext.current

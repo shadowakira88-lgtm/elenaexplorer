@@ -19,7 +19,8 @@ import javax.net.ssl.SSLSocket
 
 /**
  * Tiny HTTPS file server. Every request needs the secret token from the pairing code.
- * Endpoints: info list stat get put mkdir rename delete copy apps install install-status launch (all under /api/).
+ * Endpoints: info list stat get put mkdir rename delete copy apps install install-status launch (all under /api/),
+ * and the remote downloader: dl-add (PUT, JSON body) dl-list dl-pause dl-resume dl-cancel dl-clear.
  */
 class FileServer(private val port: Int) {
     private class Req(
@@ -240,6 +241,39 @@ class FileServer(private val port: Int) {
                     RemoteApps.launch(App.instance, need(req, "pkg"))
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/dl-add" -> {
+                    if (req.method != "PUT") throw SourceException("Use PUT", 405)
+                    val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    if (len > 256 * 1024) throw SourceException("Request too large", 400)
+                    val body = BoundedInput(inp, len)
+                    putBody = body
+                    val text = String(body.readBytes(), Charsets.UTF_8)
+                    writable()
+                    val job = try {
+                        RemoteDl.add(JSONObject(text), req.q["from"] ?: "")
+                    } catch (e: org.json.JSONException) {
+                        throw SourceException("Bad request", 400)
+                    }
+                    sendJson(out, 200, JSONObject().put("ok", true).put("id", job.id))
+                }
+                "/api/dl-list" -> sendJson(out, 200, JSONObject().put("jobs", RemoteDl.toJsonList()))
+                "/api/dl-pause" -> {
+                    RemoteDl.pause(need(req, "id"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/dl-resume" -> {
+                    writable()
+                    RemoteDl.resume(need(req, "id"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/dl-cancel" -> {
+                    RemoteDl.cancel(need(req, "id"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/dl-clear" -> {
+                    RemoteDl.clearFinished()
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/get" -> sendFile(req, out)
                 "/api/thumb" -> {
                     val t = LocalSource.thumb(need(req, "path")) ?: throw SourceException("No preview", 404)
@@ -319,7 +353,8 @@ class FileServer(private val port: Int) {
         return JSONObject()
             .put("id", Prefs.deviceId)
             .put("name", Prefs.deviceName)
-            .put("ver", 1)
+            .put("ver", 2)
+            .put("dl", 1)
             .put("platform", "android")
             .put("ro", Prefs.readOnly)
             .put("roots", roots)

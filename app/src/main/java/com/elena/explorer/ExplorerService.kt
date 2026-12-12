@@ -60,7 +60,7 @@ class ExplorerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) Prefs.setSharing(false)
         try {
-            val n = buildNotification(Prefs.sharing.value, Transfers.state.value)
+            val n = buildNotification(Prefs.sharing.value, Transfers.state.value, RemoteDl.jobs.value)
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -73,14 +73,15 @@ class ExplorerService : Service() {
         if (!observing) {
             observing = true
             scope.launch {
-                combine(Prefs.sharing, Transfers.state) { s, t -> Pair(s, t) }.collect { (sharing, t) ->
+                combine(Prefs.sharing, Transfers.state, RemoteDl.jobs) { s, t, d -> Triple(s, t, d) }.collect { (sharing, t, d) ->
                     applySharing(sharing)
                     val nm = getSystemService(NotificationManager::class.java)
-                    nm.notify(NID, buildNotification(sharing, t))
+                    nm.notify(NID, buildNotification(sharing, t, d))
                     val transferring = t != null && !t.finished
-                    if (!sharing && !transferring) {
+                    val downloading = d.any { it.active }
+                    if (!sharing && !transferring && !downloading) {
                         delay(2000)
-                        if (!Prefs.sharing.value && Transfers.state.value.let { it == null || it.finished }) {
+                        if (!Prefs.sharing.value && Transfers.state.value.let { it == null || it.finished } && RemoteDl.activeCount() == 0) {
                             stopForeground(STOP_FOREGROUND_REMOVE)
                             stopSelf()
                         }
@@ -91,7 +92,7 @@ class ExplorerService : Service() {
         return START_STICKY
     }
 
-    private fun buildNotification(sharing: Boolean, t: TransferState?): Notification {
+    private fun buildNotification(sharing: Boolean, t: TransferState?, dl: List<DlJob> = emptyList()): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -110,6 +111,13 @@ class ExplorerService : Service() {
             } else {
                 b.setProgress(0, 0, true)
             }
+        } else if (dl.any { it.active }) {
+            val act = dl.filter { it.active }
+            b.setContentTitle("Downloading for a paired phone")
+            b.setContentText(if (act.size == 1) act[0].shownName else "${act.size} files")
+            val tot = act.sumOf { it.total }
+            if (tot > 0) b.setProgress(100, ((act.sumOf { it.done } * 100) / tot).toInt().coerceIn(0, 100), false)
+            else b.setProgress(0, 0, true)
         } else {
             b.setContentTitle(if (sharing) "Sharing this phone" else "Shadow Explorer")
             b.setContentText(
