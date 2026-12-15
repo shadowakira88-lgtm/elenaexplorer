@@ -191,7 +191,8 @@ class AppsModel(private val peerId: String) {
                 }
             } catch (e: Exception) {
                 patch(pkg) { it.copy(busy = false, note = null) }
-                message.value = "${r.app.name}: ${e.message ?: "failed"}"
+                AppLog.add("apps", "update ${r.app.name} ($tag) on $deviceName failed", e)
+                message.value = "${r.app.name}: ${e.message ?: e.javaClass.simpleName}"
             }
         }
     }

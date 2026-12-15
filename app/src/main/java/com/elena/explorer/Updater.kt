@@ -91,7 +91,8 @@ object Updater {
                 state.value = state.value.copy(downloading = false)
                 install(ctx, f)
             } catch (e: Exception) {
-                state.value = state.value.copy(downloading = false, error = "Download failed: ${e.message}")
+                AppLog.add("update", "self update ${info.name} failed", e)
+                state.value = state.value.copy(downloading = false, error = "Download failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
