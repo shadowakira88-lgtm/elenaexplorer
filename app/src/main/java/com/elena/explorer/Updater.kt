@@ -102,29 +102,7 @@ object Updater {
         dir.deleteRecursively()
         dir.mkdirs()
         val out = File(dir, "ElenaExplorer.apk")
-        http.newCall(Request.Builder().url(info.url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-            val body = r.body ?: throw IOException("Empty response")
-            val total = if (body.contentLength() > 0) body.contentLength() else info.size
-            var done = 0L
-            var last = 0L
-            body.byteStream().use { i ->
-                out.outputStream().use { o ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = i.read(buf)
-                        if (n < 0) break
-                        o.write(buf, 0, n)
-                        done += n
-                        val now = System.currentTimeMillis()
-                        if (total > 0 && now - last > 150) {
-                            last = now
-                            state.value = state.value.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f))
-                        }
-                    }
-                }
-            }
-        }
+        AppCatalog.download(info.url, out) { p -> state.value = state.value.copy(progress = p) }
         return out
     }
 
