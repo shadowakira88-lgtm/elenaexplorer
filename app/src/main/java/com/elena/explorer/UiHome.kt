@@ -91,6 +91,12 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }.awaitAll().toMap()
         }
         online = res
+        // devices paired before this version (or never told): make them list this phone too, once
+        withContext(Dispatchers.IO) {
+            for (p in peers) {
+                if (res[p.id] != null && !Prefs.isIntroduced(p.id) && Net.introduce(p)) Prefs.markIntroduced(p.id)
+            }
+        }
     }
 
     Column(
@@ -157,6 +163,25 @@ fun HomeScreen(go: (Screen) -> Unit) {
                                 go(Screen.Explorer)
                             }, Modifier.weight(1f)) { Text("Browse") }
                             TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
+                            // Share: ON (bright) = this device may open the files on this phone, OFF (dark) = it may not
+                            val sh = RoundedCornerShape(50)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp)
+                                    .background(if (p.share) MaterialTheme.colorScheme.primary else Color(0xFF0B1220), sh)
+                                    .kpNav({ Prefs.setPeerShare(p.id, !p.share) }, shape = sh)
+                                    .clickable { Prefs.setPeerShare(p.id, !p.share) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (p.share) "Share ON" else "Share OFF",
+                                    color = if (p.share) Color(0xFF06223F) else Color(0xFF6B7A90),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                )
+                            }
                         }
                     }
                 }

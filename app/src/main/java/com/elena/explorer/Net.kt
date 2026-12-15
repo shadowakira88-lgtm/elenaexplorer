@@ -4,6 +4,7 @@ import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -56,8 +57,49 @@ object Net {
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
+            .addInterceptor { c -> c.proceed(c.request().newBuilder().header("X-Peer", Prefs.deviceId).build()) }
             .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .build()
+    }
+
+    /**
+     * Tells [p] about this phone so it lists this phone as a paired device too (no need to scan or type a
+     * code there - handy for a TV without a camera). Returns true when the other device accepted.
+     * An older version of the app answers 404, which is fine: nothing happens.
+     */
+    fun introduce(p: Peer): Boolean {
+        return try {
+            Tls.init(App.instance)
+            val body = org.json.JSONObject()
+                .put("id", Prefs.deviceId)
+                .put("n", Prefs.deviceName)
+                .put("t", Prefs.token)
+                .put("f", Tls.fingerprint)
+                .put("a", org.json.JSONArray(ServerState.addresses()))
+                .toString()
+            val tries = (listOfNotNull(lastGood[p.id]) + p.addrs).distinct()
+            for (hp in tries) {
+                try {
+                    val (h, port) = splitHostPort(hp)
+                    val url = HttpUrl.Builder().scheme("https").host(h).port(port).addPathSegments("api/pair").build()
+                    val client = clientFor(p).newBuilder()
+                        .connectTimeout(4, TimeUnit.SECONDS)
+                        .readTimeout(8, TimeUnit.SECONDS)
+                        .callTimeout(12, TimeUnit.SECONDS)
+                        .build()
+                    val req = Request.Builder().url(url).header("X-Token", p.token)
+                        .post(okhttp3.RequestBody.create("application/json".toMediaTypeOrNull(), body)).build()
+                    client.newCall(req).execute().use { r ->
+                        if (r.isSuccessful) return true
+                        if (r.code == 404) return false
+                    }
+                } catch (e: Exception) {
+                }
+            }
+            false
+        } catch (e: Exception) {
+            false
+        }
     }
 
     fun splitHostPort(hp: String): Pair<String, Int> {

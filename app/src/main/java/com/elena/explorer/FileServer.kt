@@ -208,7 +208,35 @@ class FileServer(private val port: Int) {
 
         var putBody: BoundedInput? = null
         try {
+            // Per-device switch: a paired device whose Share button is OFF on this phone is turned away
+            // (it still sees this phone as online, so it can show a clear message).
+            val caller = req.h["x-peer"]
+            if (!caller.isNullOrEmpty() && req.path != "/api/info" && req.path != "/api/pair") {
+                val cp = Prefs.peers.value.firstOrNull { it.id == caller }
+                if (cp != null && !cp.share) throw SourceException("Sharing is off for this device on the other phone", 403)
+            }
             when (req.path) {
+                "/api/pair" -> {
+                    if (req.method != "POST") throw SourceException("Use POST", 405)
+                    val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    if (len < 0 || len > 65536) throw SourceException("Request too big", 400)
+                    val j = org.json.JSONObject(String(BoundedInput(inp, len).readBytes()))
+                    val a = j.optJSONArray("a")
+                    val list = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
+                    val id = j.getString("id")
+                    if (id == Prefs.deviceId) throw SourceException("That is this phone", 400)
+                    val old = Prefs.peers.value.firstOrNull { it.id == id }
+                    if (old == null) {
+                        val np = Peer(id, j.optString("n", "Device"), j.getString("t"), j.getString("f"), list.take(8))
+                        Prefs.savePeer(np)
+                        toast("${np.name} was added to your paired devices")
+                    } else if (old.fp == j.getString("f")) {
+                        // already known: only refresh where to find it
+                        Prefs.updatePeerAddrs(id, (list + old.addrs).distinct().take(8))
+                    }
+                    Prefs.markIntroduced(id)
+                    sendJson(out, 200, JSONObject().put("ok", true).put("name", Prefs.deviceName))
+                }
                 "/api/info" -> sendJson(out, 200, info())
                 "/api/list" -> {
                     val items = LocalSource.list(need(req, "path"))
@@ -314,7 +342,7 @@ class FileServer(private val port: Int) {
             return true
         } catch (e: SourceException) {
             AppLog.add("server", "${req.method} ${req.path} refused: ${e.status} ${e.message}" + putInfo(putBody))
-            drain(putBody, req)
+            drain(putBody, req, inp)
             sendJson(out, if (e.status in 400..499) e.status else 500, err(e.message ?: "Error"))
             return false
         } catch (e: Exception) {
@@ -332,8 +360,13 @@ class FileServer(private val port: Int) {
     private fun putInfo(b: BoundedInput?): String =
         if (b == null) "" else " (upload: got ${b.received} of ${b.total} bytes)"
 
-    private fun drain(b: BoundedInput?, req: Req) {
-        if (b == null) return
+    private fun drain(b0: BoundedInput?, req: Req, inp: InputStream? = null) {
+        // an upload refused before its body was touched: skip the body so the sender gets our reason
+        val b = b0 ?: run {
+            val n = req.h["content-length"]?.toLongOrNull()
+            if (inp == null || n == null || n <= 0 || (req.method != "PUT" && req.method != "POST")) return
+            BoundedInput(inp, n)
+        }
         try {
             val buf = ByteArray(64 * 1024)
             while (b.read(buf, 0, buf.size) >= 0) {

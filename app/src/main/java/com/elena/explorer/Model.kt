@@ -20,6 +20,8 @@ data class Peer(
     val token: String,
     val fp: String,
     val addrs: List<String>,
+    /** Whether this device may open the files on THIS phone. */
+    val share: Boolean = true,
 )
 
 class SourceException(msg: String, val status: Int = 500) : IOException(msg)

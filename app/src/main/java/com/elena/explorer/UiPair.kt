@@ -158,7 +158,12 @@ fun AddDeviceScreen(onBack: () -> Unit) {
                 }
                 addrs += p.addrs
                 val name = info.optString("name", p.name)
-                Prefs.savePeer(p.copy(name = name, addrs = addrs.distinct().take(8)))
+                val saved = p.copy(name = name, addrs = addrs.distinct().take(8))
+                Prefs.savePeer(saved)
+                // let the other device list this phone too (no QR/typing needed over there)
+                appScope.launch(Dispatchers.IO) {
+                    if (Net.introduce(saved)) Prefs.markIntroduced(saved.id)
+                }
                 toast("Paired with $name")
                 onBack()
             } catch (e: Exception) {

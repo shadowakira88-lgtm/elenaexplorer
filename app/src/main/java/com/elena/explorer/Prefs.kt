@@ -162,6 +162,7 @@ object Prefs {
                 Peer(
                     o.getString("id"), o.getString("n"), o.getString("t"), o.getString("f"),
                     (0 until a.length()).map { i -> a.getString(i) },
+                    o.optBoolean("s", true),
                 )
             }
         } catch (e: Exception) {
@@ -174,7 +175,7 @@ object Prefs {
         for (p in list) {
             arr.put(
                 JSONObject().put("id", p.id).put("n", p.name).put("t", p.token).put("f", p.fp)
-                    .put("a", JSONArray(p.addrs)),
+                    .put("a", JSONArray(p.addrs)).put("s", p.share),
             )
         }
         sp.edit().putString("peers", arr.toString()).apply()
@@ -197,6 +198,20 @@ object Prefs {
         val cur = peers.value.firstOrNull { it.id == id } ?: return
         if (cur.addrs == addrs) return
         persistPeers(peers.value.map { if (it.id == id) it.copy(addrs = addrs) else it })
+    }
+
+    @Synchronized
+    fun setPeerShare(id: String, on: Boolean) {
+        persistPeers(peers.value.map { if (it.id == id) it.copy(share = on) else it })
+    }
+
+    /** Devices that were already told about this phone (so they list it too). */
+    fun isIntroduced(id: String): Boolean = sp.getStringSet("introduced", emptySet())?.contains(id) == true
+
+    @Synchronized
+    fun markIntroduced(id: String) {
+        val cur = HashSet(sp.getStringSet("introduced", emptySet()) ?: emptySet())
+        if (cur.add(id)) sp.edit().putStringSet("introduced", cur).apply()
     }
 
     @Synchronized
