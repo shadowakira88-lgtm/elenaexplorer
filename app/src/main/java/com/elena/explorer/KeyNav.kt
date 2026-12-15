@@ -70,6 +70,9 @@ object KNav {
         else -> 3
     }
 
+    /** True when [layer] is the front-most layer (no dialog or menu is open above it). */
+    fun isTopLayer(layer: Int): Boolean = (items.filter { usable(it) }.maxOfOrNull { it.layer } ?: layer) <= layer
+
     private fun usable(i: Item) = i.enabled && i.rect.width > 0f && i.rect.height > 0f
 
     private fun candidates(): List<Item> {
@@ -198,7 +201,7 @@ fun Modifier.kpNav(
     // The Explorer's file cursor keeps the keypad highlight on its row, so leaving it upwards starts from there.
     if (claim) {
         SideEffect {
-            if (!KeyBus.toolbar && KNav.current != item.id) KNav.current = item.id
+            if (!KeyBus.toolbar && KNav.current != item.id && KNav.isTopLayer(item.layer)) KNav.current = item.id
         }
     }
     return this
