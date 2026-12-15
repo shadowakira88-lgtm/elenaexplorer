@@ -77,6 +77,14 @@ fun HomeScreen(go: (Screen) -> Unit) {
     var pingTick by remember { mutableStateOf(0) }
     val port = Prefs.port
 
+    // There is no global switch any more: this phone is always ready, each paired device has its own Share button.
+    LaunchedEffect(hasAll, sharing) {
+        if (hasAll && !sharing) {
+            Prefs.setSharing(true)
+            ExplorerService.start(ctx)
+        }
+    }
+
     LaunchedEffect(peers, tick, pingTick) {
         val res = withContext(Dispatchers.IO) {
             peers.map { p ->
@@ -234,23 +242,11 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(Prefs.deviceName, fontWeight = FontWeight.Bold)
                     Text(
-                        if (running) "Sharing is ON - other paired phones can reach this one"
-                        else "Sharing is OFF",
+                        if (running) "Ready - use the Share button on each paired device to allow or block it"
+                        else "Starting...",
                         fontSize = 13.sp,
                     )
                 }
-                Switch(
-                    checked = sharing,
-                    onCheckedChange = { on ->
-                        if (on && !hasAll) {
-                            toast("Allow file access first")
-                            Perm.requestAllFiles(ctx)
-                        } else {
-                            Prefs.setSharing(on)
-                            if (on) ExplorerService.start(ctx)
-                        }
-                    },
-                )
             }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             if (running) {

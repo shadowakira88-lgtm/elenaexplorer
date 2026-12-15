@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -301,7 +302,11 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         val sel = pane.entries.filter { it.path in pane.selected }
         val targets = if (sel.isNotEmpty()) sel else listOfNotNull(cur)
         when (act) {
-            Act.CURSOR_UP -> pane.cursor = (pane.cursor - 1).coerceAtLeast(0)
+            Act.CURSOR_UP -> if (pane.cursor <= 0) {
+                // already on the first row: go up to Up / Refresh / New / panes / Sort
+                KeyBus.toolbar = true
+                KNav.move(0)
+            } else pane.cursor = pane.cursor - 1
             Act.CURSOR_DOWN -> {
                 val n = if (pane.path == null) pane.roots.size else list.size
                 pane.cursor = (pane.cursor + 1).coerceAtMost(maxOf(0, n - 1))
@@ -353,7 +358,10 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
     }
     DisposableEffect(Unit) {
         KeyBus.explorerActive = true
-        onDispose { KeyBus.explorerActive = false }
+        onDispose {
+            KeyBus.explorerActive = false
+            KeyBus.toolbar = false
+        }
     }
     LaunchedEffect(Unit) { KeyBus.events.collect { runAct(it) } }
 
@@ -673,10 +681,23 @@ fun PaneView(
         val count = if (p.path == null) p.roots.size else sorted.size
         if (showCursor && count > 0) {
             val idx = p.cursor.coerceIn(0, count - 1)
-            val first = listState.firstVisibleItemIndex
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: first
-            if (idx < first) listState.animateScrollToItem(idx)
-            else if (idx > last) listState.animateScrollToItem(maxOf(0, idx - (last - first)))
+            // keep the cursor row fully inside the list: scroll when it is hidden or only partly visible
+            repeat(3) {
+                val info = listState.layoutInfo
+                val vis = info.visibleItemsInfo
+                val row = vis.firstOrNull { it.index == idx }
+                if (row == null) {
+                    val first = vis.firstOrNull()?.index ?: 0
+                    if (idx < first) listState.animateScrollToItem(idx)
+                    else listState.animateScrollToItem(maxOf(0, idx - maxOf(1, vis.size - 2)))
+                } else if (row.offset + row.size > info.viewportEndOffset) {
+                    listState.animateScrollBy((row.offset + row.size - info.viewportEndOffset).toFloat())
+                    return@repeat
+                } else if (row.offset < info.viewportStartOffset) {
+                    listState.animateScrollBy((row.offset - info.viewportStartOffset).toFloat())
+                    return@repeat
+                } else return@LaunchedEffect
+            }
         }
     }
     var srcMenu by remember { mutableStateOf(false) }
@@ -816,7 +837,11 @@ fun PaneView(
                         Row(
                             Modifier.fillMaxWidth()
                                 .background(if (showCursor && ri == p.cursor) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                                .kpNav({ onActivate(); p.go(r.path) })
+                                .kpNav(
+                                    { onActivate(); p.go(r.path) },
+                                    claim = showCursor && ri == p.cursor,
+                                    onCur = { c -> if (c && KeyBus.toolbar) { KeyBus.toolbar = false; onActivate(); p.cursor = ri } },
+                                )
                                 .combinedClickableSafe { onActivate(); p.go(r.path) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -837,6 +862,7 @@ fun PaneView(
                             src = p.source,
                             e = e,
                             cursor = showCursor && idx == p.cursor,
+                            onCursor = { onActivate(); p.cursor = idx },
                             selected = e.path in p.selected,
                             selecting = p.selected.isNotEmpty(),
                             onClick = {
@@ -878,13 +904,18 @@ private fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileRow(src: FileSource, e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+fun FileRow(src: FileSource, e: FEntry, cursor: Boolean, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit, onCursor: () -> Unit = {}) {
     val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent
     Row(
         Modifier.fillMaxWidth()
             .background(bg)
             .then(if (cursor) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
-            .kpNav(onClick, shape = RoundedCornerShape(2.dp))
+            .kpNav(
+                onClick,
+                shape = RoundedCornerShape(2.dp),
+                claim = cursor,
+                onCur = { c -> if (c && KeyBus.toolbar) { KeyBus.toolbar = false; onCursor() } },
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -172,6 +172,7 @@ fun Modifier.kpNav(
     shape: Shape = RoundedCornerShape(12.dp),
     onDir: ((Int) -> Boolean)? = null,
     onCur: ((Boolean) -> Unit)? = null,
+    claim: Boolean = false,
 ): Modifier {
     val layer = LocalNavLayer.current
     val item = remember { KNav.newItem() }
@@ -193,6 +194,12 @@ fun Modifier.kpNav(
     if (onCur != null) {
         val latestCur by rememberUpdatedState(onCur)
         SideEffect { latestCur(cur) }
+    }
+    // The Explorer's file cursor keeps the keypad highlight on its row, so leaving it upwards starts from there.
+    if (claim) {
+        SideEffect {
+            if (!KeyBus.toolbar && KNav.current != item.id) KNav.current = item.id
+        }
     }
     return this
         .bringIntoViewRequester(bring)

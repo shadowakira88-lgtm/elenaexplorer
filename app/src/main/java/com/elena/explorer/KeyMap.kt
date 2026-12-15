@@ -159,7 +159,11 @@ object KeyBus {
 
     private var pendingOpen = -1
 
-    private fun active() = KeyMap.enabled.value && explorerActive && !blocked
+    /** True while the keypad is on the Explorer's top buttons (Up, Refresh, Sort...) instead of the file cursor. */
+    @Volatile
+    var toolbar = false
+
+    private fun active() = KeyMap.enabled.value && explorerActive && !blocked && !toolbar
 
     /**
      * A key went down. The OPEN key waits for the key to come up: a short press opens, holding it
