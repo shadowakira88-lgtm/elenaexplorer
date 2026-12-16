@@ -12,9 +12,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -311,6 +317,176 @@ object RemoteDl {
         else -> "The site answered with error $code"
     }
 
+    private const val PARTS = 6
+    private const val MIN_PARALLEL = 8L * 1024 * 1024
+
+    private fun baseReq(j: DlJob, range: String?): Request.Builder {
+        val rb = Request.Builder().url(j.url)
+        for ((k, v) in j.headers) {
+            if (k.equals("Cookie-Page", true) || k.equals("Range", true) || k.equals("Host", true)) continue
+            rb.header(k, v)
+        }
+        if (range != null) rb.header("Range", range)
+        return rb
+    }
+
+    /**
+     * Big files come in 6 parts at the same time: many providers slow down every single connection but not
+     * several together. The position of every part is kept in a .pos file, so pause and retry continue
+     * where they stopped. Returns false when the normal single connection should be used (small file, no
+     * range support, or an older single-connection download that is being resumed).
+     */
+    private suspend fun fetchParallel(id: String, j: DlJob, dir: File, part: File): Boolean {
+        val posFile = File(dir, ".shadow-${j.id}.pos")
+        val from = LongArray(PARTS)
+        val to = LongArray(PARTS)
+        val pos = java.util.concurrent.atomic.AtomicLongArray(PARTS)
+        val total: Long
+        var cd: String? = null
+        var murl: okhttp3.HttpUrl? = null
+        var mime: String? = null
+        if (posFile.exists()) {
+            val o = try { JSONObject(posFile.readText()) } catch (e: Exception) { null }
+            if (o == null || !part.exists()) {
+                posFile.delete()
+                return false
+            }
+            total = o.getLong("total")
+            val a = o.getJSONArray("pos")
+            for (i in 0 until PARTS) pos.set(i, a.getLong(i))
+            cd = o.optString("cd").ifEmpty { null }
+            mime = o.optString("mime").ifEmpty { null }
+            murl = o.optString("url").ifEmpty { null }?.let { it.toHttpUrlOrNull() }
+        } else {
+            if (part.exists() && part.length() > 0) return false
+            val probe = withContext(Dispatchers.IO) {
+                val call = client.newCall(baseReq(j, "bytes=0-0").build())
+                val reg = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+                try {
+                    call.execute().use { r ->
+                        if (r.code != 206) return@use null
+                        val t = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+                        val ct = r.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+                        if (t < MIN_PARALLEL || ct == "text/html") return@use null
+                        val etag = r.header("ETag")?.takeIf { !it.startsWith("W/") } ?: r.header("Last-Modified")
+                        arrayOf<Any?>(t, etag, r.header("Content-Disposition"), r.request.url, ct)
+                    }
+                } catch (e: IOException) {
+                    null
+                } finally {
+                    reg?.dispose()
+                }
+            } ?: return false
+            total = probe[0] as Long
+            cd = probe[2] as String?
+            murl = probe[3] as okhttp3.HttpUrl
+            mime = probe[4] as String?
+            val name = j.name ?: nameFromHeaders(cd, murl, j.title, mime, j.hint)
+            upd(id) { copy(total = total, etag = probe[1] as String?, done = 0, path = null, title = if (title.isBlank()) name else title, note = null) }
+            withContext(Dispatchers.IO) { java.io.RandomAccessFile(part, "rw").use { it.setLength(total) } }
+            for (i in 0 until PARTS) pos.set(i, i * ((total + PARTS - 1) / PARTS))
+        }
+        val size = (total + PARTS - 1) / PARTS
+        for (i in 0 until PARTS) {
+            from[i] = i * size
+            to[i] = minOf(total - 1, from[i] + size - 1)
+        }
+        fun save() {
+            try {
+                val arr = JSONArray()
+                for (i in 0 until PARTS) arr.put(pos.get(i))
+                posFile.writeText(
+                    JSONObject().put("total", total).put("pos", arr).put("cd", cd ?: "").put("mime", mime ?: "")
+                        .put("url", murl?.toString() ?: "").toString(),
+                )
+            } catch (e: Exception) {
+            }
+        }
+        fun doneBytes(): Long {
+            var d = 0L
+            for (i in 0 until PARTS) d += pos.get(i) - from[i]
+            return d
+        }
+        save()
+        val etag = get(id)?.etag
+        try {
+            coroutineScope {
+                val workers = (0 until PARTS).map { i ->
+                    async(Dispatchers.IO) {
+                        var tries = 0
+                        while (pos.get(i) <= to[i]) {
+                            currentCoroutineContext().ensureActive()
+                            val rb = baseReq(j, "bytes=${pos.get(i)}-${to[i]}")
+                            etag?.let { rb.header("If-Range", it) }
+                            val call = client.newCall(rb.build())
+                            val reg = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+                            try {
+                                call.execute().use { r ->
+                                    if (r.code == 200) {
+                                        posFile.delete()
+                                        part.delete()
+                                        throw DlPermanent("The file changed on the server. Start it again from Shadow Browser.")
+                                    }
+                                    if (r.code != 206) {
+                                        if (r.code in 400..499 && r.code != 408 && r.code != 429) throw DlPermanent(httpMessage(r.code))
+                                        throw IOException("HTTP ${r.code}")
+                                    }
+                                    val body = r.body ?: throw IOException("Empty answer")
+                                    java.io.RandomAccessFile(part, "rw").use { raf ->
+                                        raf.seek(pos.get(i))
+                                        val buf = ByteArray(128 * 1024)
+                                        val inp = body.byteStream()
+                                        while (pos.get(i) <= to[i]) {
+                                            val n = inp.read(buf, 0, minOf(buf.size.toLong(), to[i] - pos.get(i) + 1).toInt())
+                                            if (n < 0) throw IOException("The connection closed early")
+                                            raf.write(buf, 0, n)
+                                            pos.addAndGet(i, n.toLong())
+                                        }
+                                    }
+                                }
+                                tries = 0
+                            } catch (e: IOException) {
+                                currentCoroutineContext().ensureActive()
+                                if (++tries >= 4) throw e
+                                delay(1000L * tries)
+                            } finally {
+                                reg?.dispose()
+                            }
+                        }
+                    }
+                }
+                val ticker = launch {
+                    var lastT = System.currentTimeMillis()
+                    var lastB = doneBytes()
+                    var saved = lastT
+                    while (true) {
+                        delay(700)
+                        val now = System.currentTimeMillis()
+                        val d = doneBytes()
+                        val sp = (d - lastB) * 1000 / maxOf(1, now - lastT)
+                        upd(id) { copy(done = d, speed = sp) }
+                        lastT = now
+                        lastB = d
+                        if (now - saved > 2000) {
+                            save()
+                            saved = now
+                        }
+                    }
+                }
+                workers.awaitAll()
+                ticker.cancel()
+            }
+        } finally {
+            save()
+        }
+        if (doneBytes() < total) throw IOException("The connection closed early (${fmtSize(doneBytes())} of ${fmtSize(total)})")
+        posFile.delete()
+        upd(id) { copy(done = total, speed = 0) }
+        val fin = get(id) ?: j
+        finish(id, dir, part, fin, cd, murl ?: j.url.let { it.toHttpUrlOrNull()!! }, mime)
+        return true
+    }
+
     private suspend fun fetch(id: String) {
         val j = get(id) ?: return
         if (Prefs.readOnly) throw DlPermanent("This phone is in read-only mode")
@@ -323,6 +499,7 @@ object RemoteDl {
         dir.mkdirs()
         if (!dir.isDirectory || !dir.canWrite()) throw DlPermanent("Cannot write to ${dir.path}")
         val part = File(dir, ".shadow-${j.id}.part")
+        if (fetchParallel(id, j, dir, part)) return
         var have = if (part.exists()) part.length() else 0L
         val rb = Request.Builder().url(j.url)
         for ((k, v) in j.headers) {
