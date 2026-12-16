@@ -10,23 +10,46 @@ import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.UUID
 
-/** VR goggles view: the app is shown twice side by side in landscape (left mirrors right). */
+/**
+ * VR goggles view: the app is shown twice side by side in landscape (left mirrors right).
+ * The calibration set is the same, in the same order, as in the other Elena apps.
+ */
 data class VrCfg(
     val on: Boolean = false,
-    /** Height of each view as % of the screen height. */
-    val size: Int = 90,
-    /** Width of each view as % of its height (56 = 9:16). */
-    val width: Int = 56,
-    /** Content zoom in %. */
-    val zoom: Int = 100,
-    /** dp; positive moves the two views closer to the centre. */
+    /** px; positive moves the two views closer to the centre. */
     val eye: Int = 0,
-    /** dp; moves both views up (negative) or down (positive). */
-    val y: Int = 0,
+    /** px; moves both views down (positive) or up (negative). */
+    val v: Int = 0,
+    /** px; moves both views right (positive) or left (negative). */
+    val h: Int = 0,
+    /** UI size in %. */
+    val ui: Int = 100,
+    /** System zoom (both eyes) in %. */
+    val sys: Int = 100,
+    /** View resize: size of the frame of each eye in %, both sides. */
+    val boxW: Int = 100,
+    /** View resize: % trimmed from the left / right edge of the frame. */
+    val cutL: Int = 0,
+    val cutR: Int = 0,
+    val boxH: Int = 100,
+    /** View resize: % trimmed from the top / bottom edge of the frame. */
+    val cutT: Int = 0,
+    val cutB: Int = 0,
+    /** Per-eye calibration, px. */
+    val lx: Int = 0,
+    val ly: Int = 0,
+    val rx: Int = 0,
+    val ry: Int = 0,
+    /** Extra: width of each view as % of its height (56 = 9:16 phone shape). */
+    val width: Int = 56,
+    /** Extra: draw a thin frame around each view. */
     val border: Boolean = true,
-    /** dp; moves both views left (negative) or right (positive). */
-    val x: Int = 0,
 )
+
+/** True while the VR settings are open: the frame of each eye is outlined so it can be matched to the goggles. */
+object VrGuide {
+    val on = MutableStateFlow(false)
+}
 
 object Prefs {
     private lateinit var sp: SharedPreferences
@@ -35,18 +58,38 @@ object Prefs {
 
     fun setVr(c: VrCfg) {
         sp.edit()
-            .putBoolean("vr_on", c.on).putInt("vr_size", c.size).putInt("vr_width", c.width)
-            .putInt("vr_zoom", c.zoom).putInt("vr_eye", c.eye).putInt("vr_y", c.y)
-            .putBoolean("vr_border", c.border).putInt("vr_x", c.x).apply()
+            .putBoolean("vr_on", c.on).putInt("vr2_eye", c.eye).putInt("vr2_v", c.v).putInt("vr2_h", c.h)
+            .putInt("vr2_ui", c.ui).putInt("vr2_sys", c.sys)
+            .putInt("vr2_boxW", c.boxW).putInt("vr2_cutL", c.cutL).putInt("vr2_cutR", c.cutR)
+            .putInt("vr2_boxH", c.boxH).putInt("vr2_cutT", c.cutT).putInt("vr2_cutB", c.cutB)
+            .putInt("vr2_lx", c.lx).putInt("vr2_ly", c.ly).putInt("vr2_rx", c.rx).putInt("vr2_ry", c.ry)
+            .putInt("vr_width", c.width).putBoolean("vr_border", c.border).apply()
         vr.value = c
     }
 
-    private fun loadVr(): VrCfg {
+    private fun loadVr(density: Float): VrCfg {
         val d = VrCfg()
+        if (!sp.contains("vr2_ui") && sp.contains("vr_size")) {
+            // Older version: keep the user's calibration (it was in dp, now px).
+            return d.copy(
+                on = sp.getBoolean("vr_on", d.on),
+                boxH = sp.getInt("vr_size", 100).coerceIn(30, 100),
+                ui = sp.getInt("vr_zoom", d.ui).coerceIn(30, 150),
+                eye = (sp.getInt("vr_eye", 0) * density).toInt().coerceIn(-300, 300),
+                v = (sp.getInt("vr_y", 0) * density).toInt().coerceIn(-200, 200),
+                h = (sp.getInt("vr_x", 0) * density).toInt().coerceIn(-300, 300),
+                width = sp.getInt("vr_width", d.width),
+                border = sp.getBoolean("vr_border", d.border),
+            )
+        }
         return VrCfg(
-            sp.getBoolean("vr_on", d.on), sp.getInt("vr_size", d.size), sp.getInt("vr_width", d.width),
-            sp.getInt("vr_zoom", d.zoom), sp.getInt("vr_eye", d.eye), sp.getInt("vr_y", d.y),
-            sp.getBoolean("vr_border", d.border), sp.getInt("vr_x", d.x),
+            sp.getBoolean("vr_on", d.on),
+            sp.getInt("vr2_eye", d.eye), sp.getInt("vr2_v", d.v), sp.getInt("vr2_h", d.h),
+            sp.getInt("vr2_ui", d.ui), sp.getInt("vr2_sys", d.sys),
+            sp.getInt("vr2_boxW", d.boxW), sp.getInt("vr2_cutL", d.cutL), sp.getInt("vr2_cutR", d.cutR),
+            sp.getInt("vr2_boxH", d.boxH), sp.getInt("vr2_cutT", d.cutT), sp.getInt("vr2_cutB", d.cutB),
+            sp.getInt("vr2_lx", d.lx), sp.getInt("vr2_ly", d.ly), sp.getInt("vr2_rx", d.rx), sp.getInt("vr2_ry", d.ry),
+            sp.getInt("vr_width", d.width), sp.getBoolean("vr_border", d.border),
         )
     }
 
@@ -58,7 +101,7 @@ object Prefs {
         sp = c.getSharedPreferences("elena_explorer", Context.MODE_PRIVATE)
         sharing.value = sp.getBoolean("sharing", false)
         peers.value = loadPeers()
-        vr.value = loadVr()
+        vr.value = loadVr(c.resources.displayMetrics.density)
     }
 
     val deviceId: String
