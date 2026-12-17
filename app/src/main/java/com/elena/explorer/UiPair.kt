@@ -90,7 +90,7 @@ fun MyCodeScreen(onBack: () -> Unit) {
         )
         if (!running) {
             Text(
-                "Sharing is OFF - turn it on from the home screen, otherwise the other phone cannot connect.",
+                "Starting the connection... if this stays, close and open the app again.",
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 14.sp,
             )
@@ -188,7 +188,7 @@ fun AddDeviceScreen(onBack: () -> Unit) {
         }
         Text("Add device", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Open \"My pairing code\" on the other phone (sharing must be ON there), then scan its QR or paste the code. " +
+            "Open \"My pairing code\" on the other phone, then scan its QR or paste the code. " +
                 "Do the same in the other direction if you also want to control this phone from that one.",
             fontSize = 14.sp,
         )

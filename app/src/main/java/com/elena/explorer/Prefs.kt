@@ -94,12 +94,15 @@ object Prefs {
     }
 
     /** Whether the user wants this phone to be reachable by other phones. */
-    val sharing = MutableStateFlow(false)
+    val sharing = MutableStateFlow(true)
     val peers = MutableStateFlow<List<Peer>>(emptyList())
 
     fun init(c: Context) {
         sp = c.getSharedPreferences("elena_explorer", Context.MODE_PRIVATE)
-        sharing.value = sp.getBoolean("sharing", false)
+        // No global switch any more: every start of the app makes this phone reachable, and the Share button
+        // of each paired device decides who may use it.
+        sharing.value = true
+        sp.edit().putBoolean("sharing", true).apply()
         peers.value = loadPeers()
         vr.value = loadVr(c.resources.displayMetrics.density)
     }

@@ -119,11 +119,9 @@ class MainActivity : ComponentActivity() {
         } else if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         }
-        if (Prefs.sharing.value) {
-            try {
-                ExplorerService.start(this)
-            } catch (e: Exception) {
-            }
+        try {
+            ExplorerService.start(this)
+        } catch (e: Exception) {
         }
         Incoming.handle(intent)
         ExternalView.handle(intent)

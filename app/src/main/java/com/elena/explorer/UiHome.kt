@@ -78,8 +78,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
     val port = Prefs.port
 
     // There is no global switch any more: this phone is always ready, each paired device has its own Share button.
-    LaunchedEffect(hasAll, sharing) {
-        if (hasAll && !sharing) {
+    LaunchedEffect(sharing) {
+        if (!sharing) {
             Prefs.setSharing(true)
             ExplorerService.start(ctx)
         }
