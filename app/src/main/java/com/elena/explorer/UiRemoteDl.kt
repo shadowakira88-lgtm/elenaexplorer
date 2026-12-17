@@ -42,15 +42,16 @@ fun RemoteDownloadsCard(jobs: List<DlJob>) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (j.st) {
-                        "queued", "running", "waiting" -> TextButton(onClick = { RemoteDl.pause(j.id) }) { Text("Pause") }
-                        "paused", "failed" -> TextButton(onClick = { RemoteDl.resume(j.id) }) { Text("Resume") }
+                        "queued", "running", "waiting" -> TextButton(onClick = { RemoteDl.pause(j.id) }, Modifier.weight(1f)) { Text("Pause") }
+                        "paused", "failed" -> TextButton(onClick = { RemoteDl.resume(j.id) }, Modifier.weight(1f)) { Text("Resume") }
                     }
-                    TextButton(onClick = { RemoteDl.cancel(j.id) }) { Text(if (j.st == "done") "Remove from list" else "Cancel") }
+                    // wide buttons across the card, so the keypad can step straight down through the list
+                    TextButton(onClick = { RemoteDl.cancel(j.id) }, Modifier.weight(1f)) { Text(if (j.st == "done") "Remove from list" else "Cancel") }
                 }
             }
         }
         if (jobs.any { it.st == "done" }) {
-            TextButton(onClick = { RemoteDl.clearFinished() }, modifier = Modifier.padding(0.dp)) { Text("Clear finished") }
+            TextButton(onClick = { RemoteDl.clearFinished() }, modifier = Modifier.fillMaxWidth()) { Text("Clear finished") }
         }
     }
 }

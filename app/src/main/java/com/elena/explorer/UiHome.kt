@@ -168,6 +168,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 Panes.b.switchTo(RemoteSource(p.id))
+                                Panes.dual = true
                                 go(Screen.Explorer)
                             }, Modifier.weight(1f)) { Text("Browse") }
                             TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
@@ -203,7 +204,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val dls by RemoteDl.jobs.collectAsState()
         if (dls.isNotEmpty()) RemoteDownloadsCard(dls)
 
-        Button(onClick = { go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
+        Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
         OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
         val logCtx = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }

@@ -160,6 +160,9 @@ class PaneState(initial: FileSource) {
 object Panes {
     val a = PaneState(LocalSource)
     val b = PaneState(LocalSource)
+
+    /** One pane when the explorer is opened for this phone; two when browsing a paired device. */
+    var dual by mutableStateOf(false)
 }
 
 object Clip {
@@ -276,7 +279,7 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val a = Panes.a
     val b = Panes.b
     var active by remember { mutableStateOf(0) }
-    var dual by remember { mutableStateOf(true) }
+    var dual by Panes::dual
     var sortBy by remember { mutableStateOf(SortBy.NAME) }
     var sortMenu by remember { mutableStateOf(false) }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
