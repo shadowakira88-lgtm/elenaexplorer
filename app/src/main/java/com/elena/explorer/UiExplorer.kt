@@ -648,6 +648,7 @@ fun TransferBar() {
                     "${fmtSize(s.bytesDone)} / ${fmtSize(s.bytesTotal)}   ${fmtSize(s.speed)}/s   ${s.filesDone}/${s.filesTotal} files",
                     fontSize = 12.sp,
                 )
+                TransferCountdown(s)
                 TextButton(onClick = { Transfers.cancel() }) { Text("Cancel") }
             } else {
                 val skipped = if (s.skipped > 0) ", ${s.skipped} skipped" else ""
@@ -963,4 +964,34 @@ fun FileRow(src: FileSource, e: FEntry, cursor: Boolean, selected: Boolean, sele
             )
         }
     }
+}
+
+
+/** Time left for the running job, counting down every second and corrected whenever the speed changes. */
+@Composable
+fun TransferCountdown(s: TransferState) {
+    var ema by remember { mutableStateOf(0.0) }
+    var baseSecs by remember { mutableStateOf(-1L) }
+    var baseAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(s.bytesDone, s.speed) {
+        if (s.speed > 0) ema = if (ema == 0.0) s.speed.toDouble() else ema * 0.85 + s.speed * 0.15
+        baseSecs = if (ema > 0 && s.bytesTotal > s.bytesDone) ((s.bytesTotal - s.bytesDone) / ema).toLong() else -1L
+        baseAt = System.currentTimeMillis()
+        now = baseAt
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val left = if (baseSecs < 0) -1L else maxOf(0L, baseSecs - (now - baseAt) / 1000)
+    val txt = if (left < 0) "Calculating time left..." else {
+        val h = left / 3600
+        val m = (left % 3600) / 60
+        val sec = left % 60
+        "Time left  " + (if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec))
+    }
+    Text(txt, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 }
