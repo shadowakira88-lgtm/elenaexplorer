@@ -234,6 +234,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             SectionCard("Permission needed") {
                 Text("Allow \"All files access\" so Shadow Explorer can see and manage the files on this phone.")
                 Button(onClick = { Perm.requestAllFiles(ctx) }) { Text("Allow file access") }
+                TextButton(onClick = { Perm.adbHelp.value = true }) { Text("No screen for it? Allow with ADB") }
             }
         }
 

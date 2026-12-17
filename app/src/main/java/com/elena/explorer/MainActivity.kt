@@ -13,6 +13,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +55,9 @@ object UiBus {
 }
 
 object Perm {
+    /** Shows the "allow with ADB" help (boxes and TVs often have no All files access screen). */
+    val adbHelp = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     fun hasAllFiles(): Boolean =
         if (Build.VERSION.SDK_INT >= 30) {
             Environment.isExternalStorageManager()
@@ -79,7 +86,7 @@ object Perm {
                     Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (x: Exception) {
-                toast("Open Settings > Apps > Shadow Explorer > Permissions > Files")
+                adbHelp.value = true
             }
         }
     }
@@ -383,6 +390,7 @@ fun Root() {
     CompositionLocalProvider(LocalOverlayHost provides host) {
         val body: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
+                AdbHelpDialog()
                 androidx.compose.material3.Surface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -407,4 +415,36 @@ fun Root() {
         }
         if (vr.on) VrFrame(body) else body()
     }
+}
+
+
+@Composable
+fun AdbHelpDialog() {
+    val show by Perm.adbHelp.collectAsState()
+    if (!show) return
+    val ctx = LocalContext.current
+    val cmd = "adb shell appops set ${ctx.packageName} MANAGE_EXTERNAL_STORAGE allow"
+    AlertDialog(
+        onDismissRequest = { Perm.adbHelp.value = false },
+        title = { Text("Allow file access with ADB") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Many TVs and Android boxes have no screen for \"All files access\". Allow it from a PC or another phone:\n\n" +
+                        "1. On this device: Settings > About > tap Build number 7 times, then in Developer options turn on USB debugging (or Network/Wireless debugging).\n" +
+                        "2. Connect with adb, then run:\n\n$cmd\n\n" +
+                        "3. Close Shadow Explorer and open it again.\n\n" +
+                        "Also turn OFF \"Remove permissions and free up space\" for this app (Settings > Apps > Shadow Explorer), or Android may take the permission back.",
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", cmd))
+                toast("Command copied")
+            }) { Text("Copy command") }
+        },
+        dismissButton = { TextButton(onClick = { Perm.adbHelp.value = false }) { Text("Close") } },
+    )
 }
