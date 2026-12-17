@@ -19,6 +19,21 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // "full" is the normal build. "legacy" targets Android 10 so that boxes and TVs without an
+    // "All files access" screen can allow the ordinary "Files and media" permission instead.
+    flavorDimensions += "target"
+    productFlavors {
+        create("full") {
+            dimension = "target"
+            buildConfigField("boolean", "LEGACY", "false")
+        }
+        create("legacy") {
+            dimension = "target"
+            targetSdk = 29
+            buildConfigField("boolean", "LEGACY", "true")
+        }
+    }
+
     signingConfigs {
         create("elena") {
             storeFile = rootProject.file("elena.keystore")

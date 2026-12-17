@@ -65,7 +65,7 @@ object Updater {
             val code = tag.substringAfterLast('.').toIntOrNull() ?: throw IOException("Bad version tag $tag")
             return Info(
                 code, tag.removePrefix("v"),
-                "https://github.com/shadowakira88-lgtm/elenaexplorer/releases/download/$tag/ElenaExplorer.apk", 0,
+                "https://github.com/shadowakira88-lgtm/elenaexplorer/releases/download/$tag/${if (BuildConfig.LEGACY) "ElenaExplorerTV.apk" else "ElenaExplorer.apk"}", 0,
             )
         }
     }

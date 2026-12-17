@@ -32,14 +32,15 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
-          gradle --no-daemon --console=plain :app:assembleRelease 2>&1 | tee build.log
+          gradle --no-daemon --console=plain :app:assembleFullRelease :app:assembleLegacyRelease 2>&1 | tee build.log
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk ElenaExplorer.apk
-          gh release create "v1.0.${{ github.run_number }}" ElenaExplorer.apk \
+          cp app/build/outputs/apk/full/release/app-full-release.apk ElenaExplorer.apk
+          cp app/build/outputs/apk/legacy/release/app-legacy-release.apk ElenaExplorerTV.apk
+          gh release create "v1.0.${{ github.run_number }}" ElenaExplorer.apk ElenaExplorerTV.apk \
             --target "${{ github.sha }}" \
             --title "ElenaExplorer 1.0.${{ github.run_number }}" \
             --notes "Build #${{ github.run_number }} (${{ github.sha }})" \

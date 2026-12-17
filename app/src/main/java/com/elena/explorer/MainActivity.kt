@@ -59,7 +59,7 @@ object Perm {
     val adbHelp = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     fun hasAllFiles(): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 30 && !BuildConfig.LEGACY) {
             Environment.isExternalStorageManager()
         } else {
             ContextCompat.checkSelfPermission(App.instance, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
@@ -67,7 +67,7 @@ object Perm {
         }
 
     fun requestAllFiles(ctx: Context) {
-        if (Build.VERSION.SDK_INT < 30) {
+        if (Build.VERSION.SDK_INT < 30 || BuildConfig.LEGACY) {
             var c: Context? = ctx
             while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
             (c as? android.app.Activity)?.requestPermissions(
@@ -119,7 +119,7 @@ sealed class Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT < 30) {
+        if (Build.VERSION.SDK_INT < 30 || BuildConfig.LEGACY) {
             requestPermissions(
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1,
             )
