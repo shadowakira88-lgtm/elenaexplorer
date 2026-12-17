@@ -623,6 +623,13 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
 fun TransferBar() {
     val t by Transfers.state.collectAsState()
     val s = t ?: return
+    // a job that ended without problems closes itself; problems and cancellations stay until closed
+    LaunchedEffect(s) {
+        if (s.finished && !s.cancelled && s.errors.isEmpty()) {
+            kotlinx.coroutines.delay(1500)
+            if (Transfers.state.value == s) Transfers.dismiss()
+        }
+    }
     Card(
         Modifier.fillMaxWidth().padding(6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
