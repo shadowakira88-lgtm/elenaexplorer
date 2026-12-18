@@ -89,7 +89,23 @@ class ExplorerService : Service() {
                 }
             }
         }
-        return START_STICKY
+        return if (Prefs.dlKeepAlive || Prefs.sharing.value) START_STICKY else START_NOT_STICKY
+    }
+
+    /** Swiped away from recents while downloads are running: ask the system to bring the service back. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (Prefs.dlKeepAlive && RemoteDl.activeCount() > 0) {
+            try {
+                val pi = PendingIntent.getForegroundService(
+                    this, 5, Intent(this, ExplorerService::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                getSystemService(android.app.AlarmManager::class.java)
+                    .set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 3000, pi)
+            } catch (e: Exception) {
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun buildNotification(sharing: Boolean, t: TransferState?, dl: List<DlJob> = emptyList()): Notification {

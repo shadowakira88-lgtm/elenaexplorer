@@ -151,6 +151,13 @@ object Prefs {
             sp.edit().putBoolean("ro", v).apply()
         }
 
+    /** Keep paired-phone downloads going: restart by itself after being killed or after a reboot. */
+    var dlKeepAlive: Boolean
+        get() = sp.getBoolean("dl_keepalive", true)
+        set(v) {
+            sp.edit().putBoolean("dl_keepalive", v).apply()
+        }
+
     var autoStart: Boolean
         get() = sp.getBoolean("autostart", true)
         set(v) {

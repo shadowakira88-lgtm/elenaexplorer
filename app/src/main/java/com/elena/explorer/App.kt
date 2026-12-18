@@ -25,7 +25,9 @@ class App : Application() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED && Prefs.sharing.value && Prefs.autoStart) {
+        if (i.action == Intent.ACTION_BOOT_COMPLETED &&
+            ((Prefs.sharing.value && Prefs.autoStart) || (Prefs.dlKeepAlive && RemoteDl.activeCount() > 0))
+        ) {
             try {
                 ExplorerService.start(c)
             } catch (e: Exception) {

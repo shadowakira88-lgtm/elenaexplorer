@@ -54,6 +54,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var wanPort by remember { mutableStateOf(if (Prefs.wanPort > 0) Prefs.wanPort.toString() else "") }
     val wanStatus by Wan.status.collectAsState()
     var auto by remember { mutableStateOf(Prefs.autoStart) }
+    var keepDl by remember { mutableStateOf(Prefs.dlKeepAlive) }
     var confirmToken by remember { mutableStateOf(false) }
     val kmOn by KeyMap.enabled.collectAsState()
     val kmap by KeyMap.map.collectAsState()
@@ -181,6 +182,17 @@ fun SettingsScreen(onBack: () -> Unit) {
             Switch(checked = auto, onCheckedChange = {
                 auto = it
                 Prefs.autoStart = it
+            })
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Keep downloads running", fontWeight = FontWeight.Bold)
+                Text("If Shadow Explorer is killed or the device restarts, unfinished downloads (for paired phones) start again by themselves and continue. Off = they continue only when you open the app.", fontSize = 13.sp)
+            }
+            Switch(checked = keepDl, onCheckedChange = {
+                keepDl = it
+                Prefs.dlKeepAlive = it
             })
         }
             }
