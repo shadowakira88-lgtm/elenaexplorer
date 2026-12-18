@@ -274,7 +274,7 @@ fun openFile(ctx: Context, src: FileSource, e: FEntry) {
     }
 }
 
-private fun iconFor(e: FEntry): String {
+fun iconFor(e: FEntry): String {
     if (e.dir) return "📁"
     return when (e.name.substringAfterLast('.', "").lowercase()) {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "🖼"

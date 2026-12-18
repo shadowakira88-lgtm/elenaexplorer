@@ -327,6 +327,7 @@ private fun GalThumb(src: FileSource, e: FEntry, modifier: Modifier) {
 }
 
 /** Small folder chooser used to pick which folders become albums. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderPicker(src: FileSource, onPick: (String, String) -> Unit, onClose: () -> Unit) {
     val p = remember(src.id) { PaneState(src).also { it.go(null) } }
