@@ -387,6 +387,8 @@ public sealed class MainForm : Form
                 catch (Exception e)
                 {
                     it.SubItems[1].Text = "Not reachable";
+                    var inner = e.InnerException != null ? " / " + e.InnerException.Message : "";
+                    _hint.Text = $"{p.Name}: {e.GetType().Name}: {e.Message}{inner}";
                     it.SubItems[3].Text = e is PhoneException ? e.Message : p.Addrs.FirstOrDefault() ?? "";
                 }
             }
