@@ -10,6 +10,12 @@ namespace ShadowExplorer;
 /// </summary>
 public sealed class DavServer
 {
+    // Windows asks for every file's details one by one after listing a folder. Remembering what the
+    // phone just told us for a few seconds saves most of those round trips to the phone.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime at, Entry e)> _statCache = new();
+    private static string CacheKey(PhoneClient c, string path) => c.Peer.Id + "|" + path;
+    private static void ForgetCache() => _statCache.Clear();
+
     private HttpListener? _l;
     private readonly Dictionary<string, PhoneClient> _clients = new();
     private readonly object _lock = new();
@@ -144,7 +150,11 @@ public sealed class DavServer
             r.IsDir = true;
             return r;
         }
-        var st = await pp.Value.c.Stat(pp.Value.path, ct);
+        Entry? st = null;
+        if (_statCache.TryGetValue(CacheKey(pp.Value.c, pp.Value.path), out var hit) && (DateTime.UtcNow - hit.at).TotalSeconds < 6)
+            st = hit.e;
+        else
+            st = await pp.Value.c.Stat(pp.Value.path, ct);
         if (st == null) return null;
         r.IsDir = st.IsDir;
         r.Size = st.Size;
@@ -252,10 +262,12 @@ public sealed class DavServer
                     await GetFile(req, res, segs, req.HttpMethod.ToUpperInvariant() == "HEAD", ct);
                     break;
                 case "PUT":
+                    ForgetCache();
                     await PutFile(req, res, segs, ct);
                     break;
                 case "MKCOL":
                 {
+                    ForgetCache();
                     var pp = await PhonePath(segs, ct);
                     if (pp == null) { await Reply(res, 403); break; }
                     await pp.Value.c.Mkdir(pp.Value.path, ct);
@@ -264,6 +276,7 @@ public sealed class DavServer
                 }
                 case "DELETE":
                 {
+                    ForgetCache();
                     var pp = await PhonePath(segs, ct);
                     if (pp == null) { await Reply(res, segs.Length <= 2 ? 403 : 404); break; }
                     if (segs.Length == 2) { await Reply(res, 403); break; }
@@ -273,6 +286,7 @@ public sealed class DavServer
                 }
                 case "MOVE":
                 case "COPY":
+                    ForgetCache();
                     await MoveCopy(req, res, segs, req.HttpMethod.ToUpperInvariant() == "MOVE", ct);
                     break;
                 case "LOCK":
@@ -342,6 +356,8 @@ public sealed class DavServer
             else
             {
                 var list = await self.C!.List(self.Path!, ct);
+                var now = DateTime.UtcNow;
+                foreach (var e in list) _statCache[CacheKey(self.C!, JoinPhone(self.Path!, e.Name))] = (now, e);
                 foreach (var e in list)
                     PropEntry(sb, Href(segs.Append(e.Name), e.IsDir), e.Name, e.IsDir, e.Size, e.MTime);
             }
