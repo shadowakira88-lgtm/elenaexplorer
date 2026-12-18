@@ -64,6 +64,8 @@ data class DlJob(
     val alang: String = "",
     /** "torrent" only: which file inside the torrent to save (-1 = pick the biggest video automatically). */
     val fileIdx: Int = -1,
+    /** "torrent" only: indexes of subtitle files inside the torrent to save next to the video ("3,7"). */
+    val subFiles: String = "",
 ) {
     val active get() = st == "queued" || st == "running" || st == "waiting"
     val shownName get() = path?.let { File(it).name } ?: name ?: title
@@ -75,7 +77,7 @@ data class DlJob(
             .put("name", name ?: JSONObject.NULL).put("hint", hint ?: JSONObject.NULL)
             .put("err", err ?: JSONObject.NULL).put("note", note ?: JSONObject.NULL)
             .put("path", path ?: JSONObject.NULL).put("etag", etag ?: JSONObject.NULL)
-            .put("created", created).put("kind", kind).put("fmt", fmt).put("subs", subs).put("alang", alang).put("fidx", fileIdx)
+            .put("created", created).put("kind", kind).put("fmt", fmt).put("subs", subs).put("alang", alang).put("fidx", fileIdx).put("sfi", subFiles)
         if (withHeaders) {
             val h = JSONObject()
             headers.forEach { (k, v) -> h.put(k, v) }
@@ -99,7 +101,7 @@ data class DlJob(
                 err = o.str("err"), note = o.str("note"), path = o.str("path"), etag = o.str("etag"),
                 created = o.optLong("created", System.currentTimeMillis()),
                 kind = o.optString("kind", "http"), fmt = o.optString("fmt", "best"),
-                subs = o.optString("subs", ""), alang = o.optString("alang", ""), fileIdx = o.optInt("fidx", -1),
+                subs = o.optString("subs", ""), alang = o.optString("alang", ""), fileIdx = o.optInt("fidx", -1), subFiles = o.optString("sfi", ""),
             )
         }
     }
@@ -216,6 +218,7 @@ object RemoteDl {
             fmt = body.optString("fmt", "best").ifBlank { "best" },
             subs = body.optString("subs", ""), alang = body.optString("alang", ""),
             fileIdx = body.optInt("fileIdx", -1),
+            subFiles = body.optJSONArray("subIdx")?.let { a -> (0 until a.length()).joinToString(",") { a.optInt(it, -1).toString() } } ?: "",
         )
         jobs.update { listOf(job) + it }
         save()

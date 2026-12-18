@@ -101,7 +101,8 @@ object RemoteTorrentDl {
             val fs = ti.files()
             var idx = j.fileIdx
             if (idx !in 0 until fs.numFiles()) idx = bestFile(fs)
-            for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx) Priority.DEFAULT else Priority.IGNORE)
+            val subIdx = j.subFiles.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0 until fs.numFiles() && it != idx }.distinct()
+            for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx || i in subIdx) Priority.DEFAULT else Priority.IGNORE)
             handle.resume()
             val size = fs.fileSize(idx)
             // the torrent's own file name (with its real extension), never the client-supplied title
@@ -110,6 +111,7 @@ object RemoteTorrentDl {
 
             var lastT = System.currentTimeMillis()
             var lastDone = 0L
+            var videoDoneAt = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val prog = handle.fileProgress()
@@ -120,11 +122,40 @@ object RemoteTorrentDl {
                 RemoteDl.upd(id) { copy(done = done, total = maxOf(size, 1L), speed = maxOf(sp, 0L), note = "Seeds ${st.numSeeds()}  Peers ${st.numPeers()}") }
                 lastT = now
                 lastDone = done
-                if (done >= size) break
+                if (done >= size) {
+                    // the chosen subtitle files are small: wait for them too, but not forever
+                    if (subIdx.all { prog.getOrElse(it) { 0L } >= fs.fileSize(it) }) break
+                    if (videoDoneAt == 0L) videoDoneAt = now
+                    if (now - videoDoneAt > 120_000) break
+                }
                 delay(1000)
             }
             val src = File(dir, fs.filePath(idx))
             val dst = if (src.name == name) src else File(dir, name).also { d -> if (!src.renameTo(d)) src.copyTo(d, overwrite = true) }
+            val finalProg = handle.fileProgress()
+            // subtitle files go next to the video, named like it (Movie.eng.srt)
+            var subCount = 0
+            for (si in subIdx) {
+                if (finalProg.getOrElse(si) { 0L } < fs.fileSize(si)) continue
+                val ssrc = File(dir, fs.filePath(si))
+                if (!ssrc.isFile) continue
+                val lower = ssrc.name.lowercase()
+                val label = when {
+                    Regex("(^|[^a-z])(eng|english|en)([^a-z]|$)").containsMatchIn(lower) -> "eng"
+                    Regex("(^|[^a-z])(may|malay|melayu|msa|ms|bm)([^a-z]|$)").containsMatchIn(lower) -> "may"
+                    Regex("(^|[^a-z])(ind|indo|indonesian)([^a-z]|$)").containsMatchIn(lower) -> "ind"
+                    else -> "sub"
+                }
+                val parent = dst.parentFile ?: dir
+                var sd = File(parent, dst.nameWithoutExtension + "." + label + "." + ssrc.extension)
+                var k = 2
+                while (sd.exists() && sd.absolutePath != ssrc.absolutePath) sd = File(parent, dst.nameWithoutExtension + "." + label + "." + k++ + "." + ssrc.extension)
+                if (sd.absolutePath != ssrc.absolutePath && !ssrc.renameTo(sd)) {
+                    ssrc.copyTo(sd, overwrite = true)
+                    ssrc.delete()
+                }
+                subCount++
+            }
             handles.remove(id)
             // keep seeding off: nothing else downloads this torrent on this phone
             try {
@@ -135,7 +166,7 @@ object RemoteTorrentDl {
                 MediaScannerConnection.scanFile(App.instance, arrayOf(dst.path), null, null)
             } catch (e: Exception) {
             }
-            RemoteDl.upd(id) { copy(st = "done", done = dst.length(), total = dst.length(), speed = 0, path = dst.path, note = null, err = null) }
+            RemoteDl.upd(id) { copy(st = "done", done = dst.length(), total = dst.length(), speed = 0, path = dst.path, note = if (subIdx.isEmpty()) null else "$subCount subtitle file(s) saved next to the video", err = null) }
         } catch (e: CancellationException) {
             throw e
         } finally {
