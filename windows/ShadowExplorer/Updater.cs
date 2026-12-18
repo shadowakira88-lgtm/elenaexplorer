@@ -50,28 +50,103 @@ public static class Updater
         var dir = Path.GetDirectoryName(exe)!;
         var neu = Path.Combine(dir, "ShadowExplorer.new");
         using (var h = Http())
-        using (var r = await h.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
-            r.EnsureSuccessStatusCode();
-            var total = r.Content.Headers.ContentLength ?? 0;
-            await using var src = await r.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(neu, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, true);
-            var buf = new byte[256 * 1024];
-            long got = 0;
-            int n;
-            var last = DateTime.MinValue;
-            while ((n = await src.ReadAsync(buf, ct)) > 0)
-            {
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                got += n;
-                if ((DateTime.UtcNow - last).TotalMilliseconds > 300)
-                {
-                    last = DateTime.UtcNow;
-                    say.Report(total > 0 ? $"Downloading update... {got * 100 / total}%" : $"Downloading update... {got / 1048576} MB");
-                }
-            }
+            if (!await DownloadParts(h, f.Url, neu, say, ct))
+                await DownloadSingle(h, f.Url, neu, say, ct);
         }
         Swap(exe, neu);
+    }
+
+    /// <summary>Downloads in 6 range requests at once. Returns false when the server does not support ranges.</summary>
+    private static async Task<bool> DownloadParts(HttpClient h, string url, string dest, IProgress<string> say, CancellationToken ct)
+    {
+        long total;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
+            using var r = await h.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)r.StatusCode != 206) return false;
+            total = r.Content.Headers.ContentRange?.Length ?? 0;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return false;
+        }
+        if (total < 8L * 1024 * 1024) return false;
+
+        const int Parts = 6;
+        long got = 0;
+        var chunk = (total + Parts - 1) / Parts;
+        await using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.Write, 1, FileOptions.Asynchronous))
+            fs.SetLength(total);
+
+        var last = DateTime.MinValue;
+        var tasks = Enumerable.Range(0, Parts).Select(async i =>
+        {
+            var from = i * chunk;
+            var to = Math.Min(total - 1, from + chunk - 1);
+            if (from > to) return;
+            for (var attempt = 0; ; attempt++)
+            {
+                var pos = from;
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, to);
+                    using var r = await h.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                    if ((int)r.StatusCode != 206) throw new IOException("Server stopped supporting parts");
+                    await using var src = await r.Content.ReadAsStreamAsync(ct);
+                    await using var fs = new FileStream(dest, FileMode.Open, FileAccess.Write, FileShare.Write, 1, FileOptions.Asynchronous);
+                    fs.Seek(from, SeekOrigin.Begin);
+                    var buf = new byte[128 * 1024];
+                    int n;
+                    while ((n = await src.ReadAsync(buf, ct)) > 0)
+                    {
+                        await fs.WriteAsync(buf.AsMemory(0, n), ct);
+                        pos += n;
+                        var g = Interlocked.Add(ref got, n);
+                        if ((DateTime.UtcNow - last).TotalMilliseconds > 300)
+                        {
+                            last = DateTime.UtcNow;
+                            say.Report($"Downloading update... {g * 100 / total}%");
+                        }
+                    }
+                    if (pos <= to) throw new IOException("Connection closed early");
+                    return;
+                }
+                catch (Exception e) when (e is not OperationCanceledException && attempt < 3)
+                {
+                    Interlocked.Add(ref got, -(pos - from));
+                    await Task.Delay(1000, ct);
+                }
+            }
+        }).ToArray();
+        await Task.WhenAll(tasks);
+        return true;
+    }
+
+    private static async Task DownloadSingle(HttpClient h, string url, string dest, IProgress<string> say, CancellationToken ct)
+    {
+        using var r = await h.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        r.EnsureSuccessStatusCode();
+        var total = r.Content.Headers.ContentLength ?? 0;
+        await using var src = await r.Content.ReadAsStreamAsync(ct);
+        await using var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, true);
+        var buf = new byte[256 * 1024];
+        long got = 0;
+        int n;
+        var last = DateTime.MinValue;
+        while ((n = await src.ReadAsync(buf, ct)) > 0)
+        {
+            await dst.WriteAsync(buf.AsMemory(0, n), ct);
+            got += n;
+            if ((DateTime.UtcNow - last).TotalMilliseconds > 300)
+            {
+                last = DateTime.UtcNow;
+                say.Report(total > 0 ? $"Downloading update... {got * 100 / total}%" : $"Downloading update... {got / 1048576} MB");
+            }
+        }
     }
 
     /// <summary>A new exe received from a paired phone: copies it next to this exe and swaps it in after exit.</summary>
