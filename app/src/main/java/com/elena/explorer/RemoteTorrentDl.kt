@@ -102,7 +102,7 @@ object RemoteTorrentDl {
             var idx = j.fileIdx
             if (idx !in 0 until fs.numFiles()) idx = bestFile(fs)
             val subIdx = j.subFiles.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0 until fs.numFiles() && it != idx }.distinct()
-            for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx || i in subIdx) Priority.DEFAULT else Priority.IGNORE)
+            for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx || i in subIdx) Priority.NORMAL else Priority.IGNORE)
             handle.resume()
             val size = fs.fileSize(idx)
             // the torrent's own file name (with its real extension), never the client-supplied title
