@@ -702,6 +702,7 @@ fun toggleFav(p: PaneState, path: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PaneView(
     p: PaneState,
