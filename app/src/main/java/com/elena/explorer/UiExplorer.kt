@@ -89,7 +89,16 @@ class PaneState(initial: FileSource) {
     private var gen = 0
     private var job: Job? = null
 
+    /** Set when this folder was opened from a favourite: Back/Up from it returns to the storage list. */
+    var favRoot: String? = null
+
+    fun goFav(p: String) {
+        favRoot = p
+        go(p)
+    }
+
     fun switchTo(s: FileSource) {
+        favRoot = null
         source = s
         path = null
         entries = emptyList()
@@ -98,6 +107,7 @@ class PaneState(initial: FileSource) {
     }
 
     fun go(p: String?) {
+        if (p == null) favRoot = null
         gen++
         val my = gen
         job?.cancel()
@@ -145,6 +155,10 @@ class PaneState(initial: FileSource) {
 
     fun up() {
         val p = path ?: return
+        if (favRoot != null && p == favRoot) {
+            go(null)
+            return
+        }
         if (roots.any { it.path == p }) {
             go(null)
         } else {
@@ -319,7 +333,7 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                     val favs = Favs.forSource(pane.source.id)
                     val rr = pane.roots.getOrNull(pane.cursor)
                     if (rr != null) pane.go(rr.path)
-                    else favs.getOrNull(pane.cursor - pane.roots.size)?.let { pane.go(it.path) }
+                    else favs.getOrNull(pane.cursor - pane.roots.size)?.let { pane.goFav(it.path) }
                 } else if (cur != null) {
                     if (cur.dir) pane.go(cur.path) else dlg = Dlg.FileMenu(pane, cur)
                 }
@@ -912,11 +926,11 @@ fun PaneView(
                             Modifier.fillMaxWidth()
                                 .background(if (showCursor && ri == p.cursor) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
                                 .kpNav(
-                                    { onActivate(); p.go(f.path) },
+                                    { onActivate(); p.goFav(f.path) },
                                     claim = showCursor && ri == p.cursor,
                                     onCur = { c -> if (c && KeyBus.toolbar) { KeyBus.toolbar = false; onActivate(); p.cursor = ri } },
                                 )
-                                .combinedClickable(onClick = { onActivate(); p.go(f.path) }, onLongClick = {
+                                .combinedClickable(onClick = { onActivate(); p.goFav(f.path) }, onLongClick = {
                                     onActivate()
                                     Favs.remove(f.src, f.path)
                                     toast("Removed \"${f.name}\" from favourites (the folder is not deleted)")
