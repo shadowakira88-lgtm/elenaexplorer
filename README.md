@@ -57,4 +57,4 @@ The Windows build also runs yt-dlp (`windows/ShadowExplorer/RemoteYt.cs`): on fi
 torrent to save; omitted/-1 picks the biggest video file automatically). Handled by `RemoteTorrentDl.kt`, the same libtorrent4j
 engine Shadow Kodi uses for its own torrent streams, but as a plain background download (no sequential/streaming pieces) straight
 into `dir`. Shadow Kodi's "Download at paired device" option builds the magnet link itself (with trackers) and calls this `dl-add`.
-Pause/Resume/Cancel work like any other job; nothing is kept seeding here once a download finishes or is cancelled.
+`subIdx` (array of file indexes in the torrent) also saves those subtitle files next to the video (named `<video>.<lang>.<ext>`). Pause/Resume/Cancel work like any other job; nothing is kept seeding here once a download finishes or is cancelled.
