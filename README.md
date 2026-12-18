@@ -37,7 +37,7 @@ API (same TLS + `X-Token` as the rest, all under `/api/`; `info` reports `"ver":
 - Jobs are kept in `remote_dl.json` in the app's files, continue after the app restarts, and keep the sharing service alive while active.
 - Home screen shows the list ("Downloads for paired phones") with the same Pause / Resume / Cancel buttons.
 
-Limits: direct HTTP files only (no YouTube-style pages, no torrents). Links tied to the first phone's connection can answer 403
+Limits: direct HTTP files, YouTube-style pages (below) and torrents (below) only. Links tied to the first phone's connection can answer 403
 on the other phone; the error text says so. Sharing must be ON on the downloading phone.
 
 The Windows build (`windows/ShadowExplorer/RemoteDl.cs`, wired in `PcServer.cs`) speaks the same `dl-*` API, so a paired PC can be the downloader too.
@@ -50,3 +50,11 @@ Since API `ver` 3 (`info` reports `"yt": 1`) Shadow Explorer on Android also bun
 (`Referer`, `User-Agent`, `Cookie-Page` = page the cookies belong to, `Cookie` = the browser's cookie header for it).
 The video is built in a hidden `.shadow-<id>.work` folder inside `dir` (yt-dlp continues unfinished parts after Pause/Resume), then moved into `dir`.
 The Windows build also runs yt-dlp (`windows/ShadowExplorer/RemoteYt.cs`): on first use it fetches yt-dlp.exe and ffmpeg into `%APPDATA%\ShadowExplorer\tools`.
+
+### Torrents (libtorrent)
+
+`dl-add` accepts `kind: "torrent"` with `url` = a magnet link (not an http(s) link), plus optional `fileIdx` (which file inside the
+torrent to save; omitted/-1 picks the biggest video file automatically). Handled by `RemoteTorrentDl.kt`, the same libtorrent4j
+engine Shadow Kodi uses for its own torrent streams, but as a plain background download (no sequential/streaming pieces) straight
+into `dir`. Shadow Kodi's "Download at paired device" option builds the magnet link itself (with trackers) and calls this `dl-add`.
+Pause/Resume/Cancel work like any other job; nothing is kept seeding here once a download finishes or is cancelled.

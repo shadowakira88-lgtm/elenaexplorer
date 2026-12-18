@@ -57,11 +57,13 @@ data class DlJob(
     val path: String? = null,
     val etag: String? = null,
     val created: Long = System.currentTimeMillis(),
-    /** "http" (a file link) or "yt" (a video page, read by yt-dlp). */
+    /** "http" (a file link), "yt" (a video page, read by yt-dlp) or "torrent" (a magnet link, read by libtorrent). */
     val kind: String = "http",
     val fmt: String = "best",
     val subs: String = "",
     val alang: String = "",
+    /** "torrent" only: which file inside the torrent to save (-1 = pick the biggest video automatically). */
+    val fileIdx: Int = -1,
 ) {
     val active get() = st == "queued" || st == "running" || st == "waiting"
     val shownName get() = path?.let { File(it).name } ?: name ?: title
@@ -73,7 +75,7 @@ data class DlJob(
             .put("name", name ?: JSONObject.NULL).put("hint", hint ?: JSONObject.NULL)
             .put("err", err ?: JSONObject.NULL).put("note", note ?: JSONObject.NULL)
             .put("path", path ?: JSONObject.NULL).put("etag", etag ?: JSONObject.NULL)
-            .put("created", created).put("kind", kind).put("fmt", fmt).put("subs", subs).put("alang", alang)
+            .put("created", created).put("kind", kind).put("fmt", fmt).put("subs", subs).put("alang", alang).put("fidx", fileIdx)
         if (withHeaders) {
             val h = JSONObject()
             headers.forEach { (k, v) -> h.put(k, v) }
@@ -97,7 +99,7 @@ data class DlJob(
                 err = o.str("err"), note = o.str("note"), path = o.str("path"), etag = o.str("etag"),
                 created = o.optLong("created", System.currentTimeMillis()),
                 kind = o.optString("kind", "http"), fmt = o.optString("fmt", "best"),
-                subs = o.optString("subs", ""), alang = o.optString("alang", ""),
+                subs = o.optString("subs", ""), alang = o.optString("alang", ""), fileIdx = o.optInt("fidx", -1),
             )
         }
     }
@@ -189,7 +191,16 @@ object RemoteDl {
 
     fun add(body: JSONObject, from: String): DlJob {
         val url = body.optString("url")
-        if (!url.startsWith("http://") && !url.startsWith("https://")) throw SourceException("Not a web address", 400)
+        val kind = when (body.optString("kind")) {
+            "yt" -> "yt"
+            "torrent" -> "torrent"
+            else -> "http"
+        }
+        if (kind == "torrent") {
+            if (!url.startsWith("magnet:")) throw SourceException("Not a magnet link", 400)
+        } else if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            throw SourceException("Not a web address", 400)
+        }
         val dir = body.optString("dir")
         if (dir.isBlank()) throw SourceException("Missing folder", 400)
         val f = LocalSource.jail(dir) // throws when the folder is outside the storage area
@@ -201,10 +212,10 @@ object RemoteDl {
             id = UUID.randomUUID().toString().replace("-", "").take(12),
             url = url, headers = hs, dir = f.path, name = name,
             title = body.optString("title"), hint = body.optString("hint").takeIf { it.isNotBlank() },
-            from = from,
-            kind = if (body.optString("kind") == "yt") "yt" else "http",
+            from = from, kind = kind,
             fmt = body.optString("fmt", "best").ifBlank { "best" },
             subs = body.optString("subs", ""), alang = body.optString("alang", ""),
+            fileIdx = body.optInt("fileIdx", -1),
         )
         jobs.update { listOf(job) + it }
         save()
@@ -232,7 +243,8 @@ object RemoteDl {
         running[id]?.cancel()
         jobs.update { l -> l.filter { it.id != id } }
         save()
-        if (j.st != "done") scope.launch {
+        if (j.kind == "torrent") RemoteTorrentDl.forget(id, deleteFiles = j.st != "done")
+        if (j.st != "done" && j.kind != "torrent") scope.launch {
             File(j.dir, ".shadow-$id.part").delete()
             File(j.dir, ".shadow-$id.work").deleteRecursively()
         }
@@ -284,7 +296,11 @@ object RemoteDl {
             if (!j.active) return
             upd(id) { copy(st = "running", err = null, note = null) }
             try {
-                if (j.kind == "yt") RemoteYt.run(id) else fetch(id)
+                when (j.kind) {
+                    "yt" -> RemoteYt.run(id)
+                    "torrent" -> RemoteTorrentDl.run(id)
+                    else -> fetch(id)
+                }
                 return
             } catch (e: CancellationException) {
                 throw e

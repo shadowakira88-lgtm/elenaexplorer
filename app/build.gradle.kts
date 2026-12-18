@@ -101,4 +101,8 @@ dependencies {
     // yt-dlp + ffmpeg: video pages (YouTube, Instagram, TikTok and 1000+ other sites) downloaded for paired phones
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    // libtorrent: magnet links downloaded for paired phones (same engine/version as Shadow Kodi)
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
 }
