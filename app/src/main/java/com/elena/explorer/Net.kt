@@ -141,8 +141,14 @@ object Net {
     fun resolveBase(p: Peer, force: Boolean = false): String {
         if (!force) lastGood[p.id]?.let { return it }
         val cands = candidates(p)
-        if (cands.isEmpty()) throw SourceException("${p.name} has no known address", 0)
-        val tasks = cands.map { c -> Callable { Pair(c, pingAt(p, c)) } }
+        val tasks = ArrayList<Callable<Pair<String, JSONObject>>>()
+        cands.forEach { c -> tasks += Callable { Pair(c, pingAt(p, c)) } }
+        // Last resort: the internet address the device published in the Supabase directory.
+        tasks += Callable {
+            val hp = Wan.lookup(p.id) ?: throw SourceException("no internet address", 0)
+            if (hp in cands) throw SourceException("already tried", 0)
+            Pair(hp, pingAt(p, hp))
+        }
         val res = try {
             pool.invokeAny(tasks)
         } catch (e: ExecutionException) {

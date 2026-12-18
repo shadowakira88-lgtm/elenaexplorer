@@ -159,6 +159,7 @@ class ExplorerService : Service() {
             bgRun = true
             monitorThread = Thread({ monitorLoop() }, "elx-monitor").apply { isDaemon = true; start() }
             upnpThread = Thread({ upnpLoop() }, "elx-upnp").apply { isDaemon = true; start() }
+            Thread({ wanLoop() }, "elx-wan").apply { isDaemon = true; start() }
         } else if (!on && server != null) {
             bgRun = false
             monitorThread?.interrupt()
@@ -232,6 +233,18 @@ class ExplorerService : Service() {
     private fun refreshWebIp() {
         val w = Net.fetchWebIp()
         if (w != null) ServerState.webIp.value = w
+    }
+
+    private fun wanLoop() {
+        while (bgRun) {
+            if (Prefs.wanPublish) {
+                val ok = Wan.publish()
+                sleepWhile(if (ok) 5 * 60_000L else 60_000L)
+            } else {
+                Wan.status.value = "Off"
+                sleepWhile(15_000L)
+            }
+        }
     }
 
     private fun upnpLoop() {

@@ -50,6 +50,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     var ddns by remember { mutableStateOf(Prefs.ddns) }
     var upnp by remember { mutableStateOf(Prefs.upnp) }
     var ro by remember { mutableStateOf(Prefs.readOnly) }
+    var wanPub by remember { mutableStateOf(Prefs.wanPublish) }
+    var wanPort by remember { mutableStateOf(if (Prefs.wanPort > 0) Prefs.wanPort.toString() else "") }
+    val wanStatus by Wan.status.collectAsState()
     var auto by remember { mutableStateOf(Prefs.autoStart) }
     var confirmToken by remember { mutableStateOf(false) }
     val kmOn by KeyMap.enabled.collectAsState()
@@ -132,6 +135,32 @@ fun SettingsScreen(onBack: () -> Unit) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Publish internet address", fontWeight = FontWeight.Bold)
+                Text("Saves this device's internet IP and port in an online directory so your other devices find it without DDNS. The router must forward the port and your ISP must give a real public IP. The pairing token is never uploaded.", fontSize = 13.sp)
+                Text(wanStatus, fontSize = 12.sp)
+            }
+            Switch(checked = wanPub, onCheckedChange = {
+                wanPub = it
+                Prefs.wanPublish = it
+            })
+        }
+        if (wanPub) {
+            OutlinedTextField(
+                value = wanPort,
+                onValueChange = { v ->
+                    val d = v.filter { it.isDigit() }.take(5)
+                    wanPort = d
+                    Prefs.wanPort = d.toIntOrNull() ?: 0
+                },
+                label = { Text("Port opened on the router (optional)") },
+                supportingText = { Text("Leave empty to use the same port as this app") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

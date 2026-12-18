@@ -163,6 +163,25 @@ object Prefs {
             sp.edit().putString("ddns", v.trim()).apply()
         }
 
+    /** Publish this device's internet address to the Supabase directory (off by default). */
+    var wanPublish: Boolean
+        get() = sp.getBoolean("wan_pub", false)
+        set(v) {
+            sp.edit().putBoolean("wan_pub", v).apply()
+        }
+
+    /** Port opened on the router; 0 = same as the server port. */
+    var wanPort: Int
+        get() = sp.getInt("wan_port", 0)
+        set(v) {
+            sp.edit().putInt("wan_port", v).apply()
+        }
+
+    val wanSecret: String
+        get() = sp.getString("wan_secret", null) ?: (genToken() + genToken()).also {
+            sp.edit().putString("wan_secret", it).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {
