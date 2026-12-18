@@ -112,6 +112,10 @@ public sealed class MainForm : Form
             Fill();
             await RefreshStatus();
             _timer.Start();
+            _wanTimer.Interval = 5 * 60_000;
+            _wanTimer.Tick += async (_, _) => { if (_pc.WanPublish) await Wan.Publish(_pc); };
+            _wanTimer.Start();
+            if (_pc.WanPublish) _ = Wan.Publish(_pc);
             await CheckUpdate(false);
         };
         FormClosing += (_, e) =>
@@ -149,12 +153,14 @@ public sealed class MainForm : Form
 
     private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
 
+    private readonly System.Windows.Forms.Timer _wanTimer = new();
+
     private void ShowSettings()
     {
         using var f = new Form
         {
             Text = "Settings",
-            ClientSize = new Size(480, 300),
+            ClientSize = new Size(480, 440),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -168,11 +174,21 @@ public sealed class MainForm : Form
         var l2 = new Label { Text = "Port phones use to reach this PC (1024-65535)", AutoSize = true, Location = new Point(16, 80) };
         var port = new NumericUpDown { Minimum = 1024, Maximum = 65535, Value = Math.Clamp(_pc.Port, 1024, 65535), Location = new Point(16, 104), Width = 120 };
         var ro = new CheckBox { Text = "Read only (phones can't change or delete files)", Checked = _pc.ReadOnly, AutoSize = true, Location = new Point(16, 148) };
+        var wanCb = new CheckBox { Text = "Publish internet address (so phones find this PC without DDNS)", Checked = _pc.WanPublish, AutoSize = true, Location = new Point(16, 182) };
+        var wanL = new Label { Text = "Port opened on the router (0 = same as above)", AutoSize = true, Location = new Point(16, 212) };
+        var wanPort = new NumericUpDown { Minimum = 0, Maximum = 65535, Value = Math.Clamp(_pc.WanPort, 0, 65535), Location = new Point(16, 236), Width = 120 };
+        var wanNote = new Label
+        {
+            Text = "Only the internet IP and port are saved online, never the pairing token. The router must forward the port and your ISP must give a real public IP (not CGNAT). " + Wan.Status,
+            ForeColor = Color.FromArgb(184, 196, 214),
+            Location = new Point(16, 266),
+            Size = new Size(440, 56),
+        };
         var note = new Label
         {
             Text = "If you change the port or the name, show the QR again (My PC code) and scan it on the phone to pair again.\nIf the phone is outside your home Wi-Fi, forward this port on the router to this PC.",
             ForeColor = Color.FromArgb(184, 196, 214),
-            Location = new Point(16, 182),
+            Location = new Point(16, 330),
             Size = new Size(440, 56),
         };
         var save = MakeButton("Save", (_, _) =>
@@ -182,6 +198,8 @@ public sealed class MainForm : Form
             var changed = n != _pc.Name || (int)port.Value != _pc.Port;
             _pc.Name = n;
             _pc.ReadOnly = ro.Checked;
+            _pc.WanPublish = wanCb.Checked;
+            _pc.WanPort = (int)wanPort.Value;
             var newPort = (int)port.Value;
             if (newPort != _pc.Port)
             {
@@ -198,13 +216,14 @@ public sealed class MainForm : Form
                 }
             }
             _pc.Save();
+            if (_pc.WanPublish) _ = Wan.Publish(_pc);
             f.DialogResult = DialogResult.OK;
             if (changed) MessageBox.Show("Saved. Press My PC code (QR) and scan it again on the phone.", "Shadow Explorer");
         }, true);
-        save.Location = new Point(16, 250);
+        save.Location = new Point(16, 396);
         var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
-        cancel.Location = new Point(100, 250);
-        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, note, save, cancel });
+        cancel.Location = new Point(100, 396);
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, save, cancel });
         f.ShowDialog(this);
     }
 

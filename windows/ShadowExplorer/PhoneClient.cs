@@ -82,6 +82,27 @@ public sealed class PhoneClient
                 last = new PhoneException(await Diagnose(a, e), 0);
             }
         }
+        // Last resort: the internet address the device published in the Supabase directory.
+        var wan = await Wan.Lookup(Peer.Id, ct);
+        if (wan != null && !Peer.Addrs.Contains(wan))
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(8));
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://{wan}/api/info");
+                req.Headers.Add("X-Token", Peer.Token);
+                using var r = await _http.SendAsync(req, cts.Token);
+                if (r.IsSuccessStatusCode)
+                {
+                    _base = wan;
+                    return wan;
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+            }
+        }
         throw last ?? new PhoneException(Peer.Name + " has no known address", 0);
     }
 

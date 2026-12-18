@@ -24,6 +24,9 @@ public sealed class PcIdentity
     public string PfxBase64 { get; set; } = "";
     public int Port { get; set; } = 8443;
     public bool ReadOnly { get; set; }
+    public bool WanPublish { get; set; }
+    public int WanPort { get; set; }
+    public string WanSecret { get; set; } = "";
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ShadowExplorer", "pc.json");
@@ -35,11 +38,20 @@ public sealed class PcIdentity
             if (File.Exists(FilePath))
             {
                 var x = JsonSerializer.Deserialize<PcIdentity>(File.ReadAllText(FilePath));
-                if (x != null && x.Token.Length > 0 && x.PfxBase64.Length > 0) return x;
+                if (x != null && x.Token.Length > 0 && x.PfxBase64.Length > 0)
+                {
+                    if (x.WanSecret.Length == 0)
+                    {
+                        x.WanSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+                        x.Save();
+                    }
+                    return x;
+                }
             }
         }
         catch { }
         var n = new PcIdentity();
+        n.WanSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
         n.Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var req = new CertificateRequest("CN=Shadow Explorer PC", key, HashAlgorithmName.SHA256);
