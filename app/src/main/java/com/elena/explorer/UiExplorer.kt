@@ -311,12 +311,15 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                 KNav.move(0)
             } else pane.cursor = pane.cursor - 1
             Act.CURSOR_DOWN -> {
-                val n = if (pane.path == null) pane.roots.size else list.size
+                val n = if (pane.path == null) pane.roots.size + Favs.forSource(pane.source.id).size else list.size
                 pane.cursor = (pane.cursor + 1).coerceAtMost(maxOf(0, n - 1))
             }
             Act.OPEN -> {
                 if (pane.path == null) {
-                    pane.roots.getOrNull(pane.cursor)?.let { pane.go(it.path) }
+                    val favs = Favs.forSource(pane.source.id)
+                    val rr = pane.roots.getOrNull(pane.cursor)
+                    if (rr != null) pane.go(rr.path)
+                    else favs.getOrNull(pane.cursor - pane.roots.size)?.let { pane.go(it.path) }
                 } else if (cur != null) {
                     if (cur.dir) pane.go(cur.path) else dlg = Dlg.FileMenu(pane, cur)
                 }
@@ -523,6 +526,20 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                             FocusRow({ doAct(Act.DELETE) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                         }
                         if (pane.path != null) FocusRow({ doAct(Act.NEW_FOLDER) }) { Text("New folder") }
+                        if (pane.path != null) {
+                            val here = pane.path!!
+                            FocusRow({
+                                dlg = null
+                                toggleFav(pane, here)
+                            }) { Text(if (Favs.isFav(pane.source.id, here)) "Remove this folder from favourites" else "Add this folder to favourites") }
+                        } else {
+                            val fav = Favs.forSource(pane.source.id).getOrNull(pane.cursor - pane.roots.size)
+                            if (fav != null) FocusRow({
+                                dlg = null
+                                Favs.remove(fav.src, fav.path)
+                                toast("Removed \"${fav.name}\" from favourites (the folder is not deleted)")
+                            }) { Text("Remove \"${fav.name}\" from favourites") }
+                        }
                         FocusRow({ doAct(Act.REFRESH) }) { Text("Refresh") }
                         FocusRow({ doAct(Act.SWITCH_DEVICE) }) { Text("Switch device") }
                         FocusRow({ doAct(Act.SWITCH_PANE) }) { Text("Go to the other pane") }
@@ -673,6 +690,18 @@ fun TransferBar() {
     }
 }
 
+fun toggleFav(p: PaneState, path: String) {
+    val src = p.source.id
+    if (Favs.isFav(src, path)) {
+        Favs.remove(src, path)
+        toast("Removed from favourites (the folder is not deleted)")
+    } else {
+        val name = nameOf(path).ifBlank { p.roots.firstOrNull { it.path == path }?.label ?: path }
+        Favs.add(src, path, name)
+        toast("Added \"$name\" to favourites")
+    }
+}
+
 @Composable
 fun PaneView(
     p: PaneState,
@@ -684,12 +713,14 @@ fun PaneView(
     modifier: Modifier,
 ) {
     val peers by Prefs.peers.collectAsState()
+    val allFavs by Favs.list.collectAsState()
+    val favs = allFavs.filter { it.src == p.source.id }
     val keyUsed by KeyBus.used.collectAsState()
     val listState = rememberLazyListState()
     val sorted = remember(p.entries, sortBy) { sortEntries(p.entries, sortBy) }
     val showCursor = isActive && keyUsed
     LaunchedEffect(p.cursor, p.path, showCursor) {
-        val count = if (p.path == null) p.roots.size else sorted.size
+        val count = if (p.path == null) p.roots.size + favs.size else sorted.size
         if (showCursor && count > 0) {
             val idx = p.cursor.coerceIn(0, count - 1)
             // keep the cursor row fully inside the list: scroll when it is hidden or only partly visible
@@ -743,6 +774,15 @@ fun PaneView(
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (!Panes.dual) {
+                val here = p.path
+                val isFav = here != null && allFavs.any { it.src == p.source.id && it.path == here }
+                TextButton(onClick = {
+                    onActivate()
+                    if (here == null) toast("Open a folder first, then tap the star")
+                    else toggleFav(p, here)
+                }) { Text(if (isFav) "★" else "☆") }
+            }
             TextButton(onClick = { onActivate(); p.up() }, enabled = p.canGoUp()) { Text("Up") }
             TextButton(onClick = { onActivate(); p.refresh() }) { Text("Refresh") }
             TextButton(onClick = {
@@ -863,6 +903,37 @@ fun PaneView(
                                 Text(r.label, fontWeight = FontWeight.Bold)
                                 Text("${fmtSize(r.free)} free of ${fmtSize(r.total)}", fontSize = 12.sp)
                             }
+                        }
+                    }
+                    itemsIndexed(favs, key = { _, f -> "fav:" + f.path }) { fi, f ->
+                        val ri = p.roots.size + fi
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (showCursor && ri == p.cursor) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                .kpNav(
+                                    { onActivate(); p.go(f.path) },
+                                    claim = showCursor && ri == p.cursor,
+                                    onCur = { c -> if (c && KeyBus.toolbar) { KeyBus.toolbar = false; onActivate(); p.cursor = ri } },
+                                )
+                                .combinedClickable(onClick = { onActivate(); p.go(f.path) }, onLongClick = {
+                                    onActivate()
+                                    Favs.remove(f.src, f.path)
+                                    toast("Removed \"${f.name}\" from favourites (the folder is not deleted)")
+                                })
+                                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("⭐", fontSize = 22.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(f.path, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = {
+                                onActivate()
+                                Favs.remove(f.src, f.path)
+                                toast("Removed \"${f.name}\" from favourites (the folder is not deleted)")
+                            }) { Text("✕") }
                         }
                     }
                 }

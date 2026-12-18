@@ -182,6 +182,13 @@ object Prefs {
             sp.edit().putString("wan_secret", it).apply()
         }
 
+    /** Favourite folders (kept only on this phone). */
+    var favsJson: String
+        get() = sp.getString("favs", "[]") ?: "[]"
+        set(v) {
+            sp.edit().putString("favs", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {
