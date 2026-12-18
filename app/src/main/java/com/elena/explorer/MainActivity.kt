@@ -114,6 +114,7 @@ sealed class Screen {
     object MyCode : Screen()
     object AddDevice : Screen()
     data class Apps(val peerId: String) : Screen()
+    data class Gallery(val sourceId: String) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -405,6 +406,7 @@ fun Root() {
                         is Screen.MyCode -> MyCodeScreen(onBack = goHome)
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
                         is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
+                        is Screen.Gallery -> GalleryScreen(sourceId = (screen as Screen.Gallery).sourceId, onBack = goHome)
                     }
                 }
                 ExternalView.path?.let { p -> ExternalViewer(p) }

@@ -171,6 +171,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                                 Panes.dual = true
                                 go(Screen.Explorer)
                             }, Modifier.weight(1f)) { Text("Browse") }
+                            TextButton(onClick = { go(Screen.Gallery(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Gallery") }
                             TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
                             // Share: ON (bright) = this device may open the files on this phone, OFF (dark) = it may not
                             val sh = RoundedCornerShape(50)
@@ -205,6 +206,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
         if (dls.isNotEmpty()) RemoteDownloadsCard(dls)
 
         Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
+        OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.fillMaxWidth()) { Text("Gallery") }
         OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
         val logCtx = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }

@@ -189,6 +189,13 @@ object Prefs {
             sp.edit().putString("favs", v).apply()
         }
 
+    /** Folders chosen as gallery albums (kept only on this phone). */
+    var albumsJson: String
+        get() = sp.getString("albums", "[]") ?: "[]"
+        set(v) {
+            sp.edit().putString("albums", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {
