@@ -62,6 +62,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -87,7 +88,7 @@ private suspend fun dropEmptyStandard(s: FileSource, l: List<FEntry>): List<FEnt
     val cands = l.filter { it.dir && it.name.lowercase() in STANDARD_DIRS }
     if (cands.isEmpty()) return@coroutineScope l
     val empty = cands.map { e ->
-        kotlinx.coroutines.async { e.path to (try { s.list(e.path).isEmpty() } catch (x: Exception) { false }) }
+        async { e.path to (try { s.list(e.path).isEmpty() } catch (x: Exception) { false }) }
     }.map { it.await() }.filter { it.second }.map { it.first }.toSet()
     l.filterNot { it.path in empty }
 }
