@@ -203,6 +203,13 @@ object Prefs {
             sp.edit().putString("albums", v).apply()
         }
 
+    /** Hide empty standard folders (Movies, Music, Pictures...) that Android keeps recreating. */
+    var hideEmptyStd: Boolean
+        get() = sp.getBoolean("hide_std", true)
+        set(v) {
+            sp.edit().putBoolean("hide_std", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {

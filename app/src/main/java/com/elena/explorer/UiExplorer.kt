@@ -77,6 +77,21 @@ fun sortEntries(list: List<FEntry>, by: SortBy): List<FEntry> {
     return list.sortedWith(cmp)
 }
 
+private val STANDARD_DIRS = setOf(
+    "movies", "music", "pictures", "dcim", "download", "downloads", "documents", "podcasts",
+    "ringtones", "alarms", "notifications", "audiobooks", "recordings",
+)
+
+/** Android recreates these folders by itself; when one is empty it is only clutter, so it is left out of the list. */
+private suspend fun dropEmptyStandard(s: FileSource, l: List<FEntry>): List<FEntry> = kotlinx.coroutines.coroutineScope {
+    val cands = l.filter { it.dir && it.name.lowercase() in STANDARD_DIRS }
+    if (cands.isEmpty()) return@coroutineScope l
+    val empty = cands.map { e ->
+        kotlinx.coroutines.async { e.path to (try { s.list(e.path).isEmpty() } catch (x: Exception) { false }) }
+    }.map { it.await() }.filter { it.second }.map { it.first }.toSet()
+    l.filterNot { it.path in empty }
+}
+
 class PaneState(initial: FileSource) {
     var source by mutableStateOf(initial)
     var path by mutableStateOf<String?>(null)
@@ -129,7 +144,8 @@ class PaneState(initial: FileSource) {
                     entries = emptyList()
                     cursor = 0
                 } else {
-                    val l = withContext(Dispatchers.IO) { s.list(t) }
+                    var l = withContext(Dispatchers.IO) { s.list(t) }
+                    if (Prefs.hideEmptyStd) l = withContext(Dispatchers.IO) { dropEmptyStandard(s, l) }
                     if (my != gen) return@launch
                     if (path != t) cursor = 0
                     entries = l

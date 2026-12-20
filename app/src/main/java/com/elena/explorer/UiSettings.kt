@@ -50,6 +50,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var ddns by remember { mutableStateOf(Prefs.ddns) }
     var upnp by remember { mutableStateOf(Prefs.upnp) }
     var ro by remember { mutableStateOf(Prefs.readOnly) }
+    var hideStd by remember { mutableStateOf(Prefs.hideEmptyStd) }
     var wanPub by remember { mutableStateOf(Prefs.wanPublish) }
     var wanPort by remember { mutableStateOf(if (Prefs.wanPort > 0) Prefs.wanPort.toString() else "") }
     val wanStatus by Wan.status.collectAsState()
@@ -174,6 +175,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             })
         }
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Hide empty standard folders", fontWeight = FontWeight.Bold)
+                Text("Leaves Movies, Music, Pictures, DCIM, Download and similar folders out of the list when they are empty. Takes effect the next time a folder is opened or refreshed.", fontSize = 13.sp)
+            }
+            Switch(checked = hideStd, onCheckedChange = {
+                hideStd = it
+                Prefs.hideEmptyStd = it
+            })
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Start sharing after reboot", fontWeight = FontWeight.Bold)
