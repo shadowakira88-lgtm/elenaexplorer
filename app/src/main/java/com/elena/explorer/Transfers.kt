@@ -132,6 +132,7 @@ object Transfers {
                         src.delete(e.path, true)
                     } catch (ex: Exception) {
                         errors += "${e.name}: ${ex.message}"
+                        AppLog.add("delete", "FAILED ${e.path} on ${src.label}", ex)
                     }
                     done++
                 }
