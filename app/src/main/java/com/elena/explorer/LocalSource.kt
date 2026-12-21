@@ -132,10 +132,37 @@ object LocalSource : FileSource {
     }
 
     private fun deleteRec(f: File) {
-        if (f.isDirectory && !Files.isSymbolicLink(f.toPath())) {
+        val link = Files.isSymbolicLink(f.toPath())
+        if (f.isDirectory && !link) {
             f.listFiles()?.forEach { deleteRec(it) }
         }
-        if (!f.delete() && f.exists()) throw SourceException("Cannot delete ${f.name}", 500)
+        var why = ""
+        // a folder can refuse for a moment (USB drive busy, a scanner or player has it open): try a few times
+        for (attempt in 1..4) {
+            try {
+                Files.delete(f.toPath())
+                return
+            } catch (e: java.nio.file.NoSuchFileException) {
+                return
+            } catch (e: java.io.IOException) {
+                why = e.message ?: e.javaClass.simpleName
+            }
+            if (attempt < 4) {
+                Thread.sleep(400L * attempt)
+                if (f.isDirectory && !link) f.listFiles()?.forEach { deleteRec(it) }
+            }
+        }
+        if (!f.exists() && !link) return
+        var extra = ""
+        if (f.isDirectory && !link) {
+            val left = f.list()
+            extra = when {
+                left == null -> " (cannot read the folder contents)"
+                left.isEmpty() -> " (folder is empty but the drive refuses to remove it)"
+                else -> " (${left.size} item(s) left, e.g. ${left.take(3).joinToString(", ")})"
+            }
+        }
+        throw SourceException("Cannot delete ${f.name}: $why$extra", 500)
     }
 
     override fun rename(from: String, to: String) {
