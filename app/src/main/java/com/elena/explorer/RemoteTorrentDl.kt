@@ -58,6 +58,18 @@ object RemoteTorrentDl {
         }
     }
 
+    /** Deletes [d] and the folders in it when no file is inside; true when [d] is gone. */
+    private fun pruneEmpty(d: File): Boolean {
+        val kids = d.listFiles() ?: return false
+        var empty = true
+        for (k in kids) {
+            if (k.isDirectory) {
+                if (!pruneEmpty(k)) empty = false
+            } else empty = false
+        }
+        return empty && d.delete()
+    }
+
     suspend fun run(id: String) {
         val j = RemoteDl.get(id) ?: return
         if (Prefs.readOnly) throw DlPermanent("This phone is in read-only mode")
@@ -130,11 +142,18 @@ object RemoteTorrentDl {
                 }
                 delay(1000)
             }
-            val src = File(dir, fs.filePath(idx))
-            val dst = if (src.name == name) src else File(dir, name).also { d -> if (!src.renameTo(d)) src.copyTo(d, overwrite = true) }
             val finalProg = handle.fileProgress()
-            // subtitle files go next to the video, named like it (Movie.eng.srt)
-            var subCount = 0
+            // let go of the torrent first, so nothing is still writing while the files are moved
+            handles.remove(id)
+            try {
+                s.remove(handle)
+            } catch (e: Exception) {
+            }
+            // the video goes straight into the chosen folder, no folder of the torrent's own
+            val src = File(dir, fs.filePath(idx))
+            val dst = if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d -> if (!src.renameTo(d)) { src.copyTo(d, overwrite = true); src.delete() } }
+            // subtitle files go next to the video and take its name: Movie.srt (several of one kind: Movie.eng.srt, Movie.may.srt)
+            val subs = ArrayList<Triple<File, String, String>>() // file, language label, extension
             for (si in subIdx) {
                 if (finalProg.getOrElse(si) { 0L } < fs.fileSize(si)) continue
                 val ssrc = File(dir, fs.filePath(si))
@@ -146,20 +165,28 @@ object RemoteTorrentDl {
                     Regex("(^|[^a-z])(ind|indo|indonesian)([^a-z]|$)").containsMatchIn(lower) -> "ind"
                     else -> "sub"
                 }
-                val parent = dst.parentFile ?: dir
-                var sd = File(parent, dst.nameWithoutExtension + "." + label + "." + ssrc.extension)
-                var k = 2
-                while (sd.exists() && sd.absolutePath != ssrc.absolutePath) sd = File(parent, dst.nameWithoutExtension + "." + label + "." + k++ + "." + ssrc.extension)
+                subs.add(Triple(ssrc, label, ssrc.extension.lowercase()))
+            }
+            val parent = dst.parentFile ?: dir
+            val vbase = dst.nameWithoutExtension
+            var subCount = 0
+            for ((ssrc, label, ext) in subs) {
+                val alone = subs.count { it.third == ext } == 1
+                var sd = File(parent, if (alone) "$vbase.$ext" else "$vbase.$label.$ext")
+                if (!alone) {
+                    var k = 2
+                    while (sd.exists() && sd.absolutePath != ssrc.absolutePath) sd = File(parent, "$vbase.$label.${k++}.$ext")
+                }
                 if (sd.absolutePath != ssrc.absolutePath && !ssrc.renameTo(sd)) {
                     ssrc.copyTo(sd, overwrite = true)
                     ssrc.delete()
                 }
                 subCount++
             }
-            handles.remove(id)
-            // keep seeding off: nothing else downloads this torrent on this phone
+            // no leftovers: the torrent's folders are removed when they are empty now (never anything that holds files)
+            if (fs.filePath(idx).contains('/')) pruneEmpty(File(dir, fs.filePath(idx).substringBefore('/')))
             try {
-                s.remove(handle)
+                File(dir, ".${hashHex.lowercase()}.parts").delete()
             } catch (e: Exception) {
             }
             try {
