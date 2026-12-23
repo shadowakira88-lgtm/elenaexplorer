@@ -149,13 +149,35 @@ object RemoteTorrentDl {
             val finalProg = if (already) LongArray(fs.numFiles()) { i -> File(dir, fs.filePath(i)).let { f -> if (f.isFile && f.length() == fs.fileSize(i)) fs.fileSize(i) else 0L } } else handle.fileProgress()
             // let go of the torrent first, so nothing is still writing while the files are moved
             handles.remove(id)
+            AppLog.add("torrent", "Finished downloading $name, finishing up")
             try {
                 s.remove(handle)
             } catch (e: Exception) {
             }
+            // removing is asynchronous: wait (briefly) until the session has really let go of the files
+            if (!already) {
+                val t1 = System.currentTimeMillis()
+                while (System.currentTimeMillis() - t1 < 6000) {
+                    val hh = try { s.find(sha) } catch (e: Exception) { null }
+                    if (hh == null || !hh.isValid) break
+                    delay(300)
+                }
+            }
             // the video goes straight into the chosen folder, no folder of the torrent's own
             val src = File(dir, fs.filePath(idx))
-            val dst = if (already) File(dir, name) else if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d -> if (!src.renameTo(d)) { src.copyTo(d, overwrite = true); src.delete() } }
+            val dst = if (already) File(dir, name) else if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d ->
+                if (src.renameTo(d)) {
+                    AppLog.add("torrent", "Moved video to ${d.path}")
+                } else {
+                    AppLog.add("torrent", "Rename failed, copying video to ${d.path}")
+                    // copy under a temporary name first, so a half-copied file is never mistaken for the video
+                    val tmp = File(dir, ".$name.moving")
+                    src.copyTo(tmp, overwrite = true)
+                    if (!tmp.renameTo(d)) { tmp.copyTo(d, overwrite = true); tmp.delete() }
+                    src.delete()
+                    AppLog.add("torrent", "Copy done, original removed")
+                }
+            }
             // subtitle files go next to the video and take its name: Movie.srt (several of one kind: Movie.eng.srt, Movie.may.srt)
             val subs = ArrayList<Triple<File, String, String>>() // file, language label, extension
             for (si in subIdx) {

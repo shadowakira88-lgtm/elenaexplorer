@@ -19,6 +19,13 @@ class App : Application() {
         KeyMap.load()
         RemoteYt.init(this)
         RemoteDl.init(this)
+        // record why the app closed by itself, so the log (Settings → share log) shows it
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { AppLog.add("crash", "App stopped on thread ${t.name}", e) } catch (_: Throwable) { }
+            prev?.uncaughtException(t, e)
+        }
+        AppLog.add("app", "App started")
         Thread { try { Tls.init(this) } catch (e: Exception) { } }.start()
     }
 }
