@@ -2,7 +2,6 @@ package com.elena.explorer
 
 import android.media.MediaScannerConnection
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -49,9 +48,43 @@ object RemoteTorrentDl {
         return best
     }
 
+    /**
+     * Several jobs can use the same torrent (episodes of one season pack are separate jobs with the same magnet link).
+     * They share one libtorrent torrent: each job only claims its own files, and the torrent is only stopped or removed
+     * when no other job needs it any more.
+     */
+    private class Claim(val hash: String, val idx: Set<Int>, val files: List<File>)
+
+    private val claims = ConcurrentHashMap<String, Claim>()
+    private val live = ConcurrentHashMap.newKeySet<String>()
+
+    private fun othersOn(hash: String, id: String) = claims.any { it.key != id && it.value.hash == hash }
+
+    /** Downloads the files of every running job on this torrent, nothing else; pauses the torrent when none is running. */
+    private fun refresh(h: TorrentHandle, hash: String) {
+        try {
+            if (!h.isValid) return
+            val n = h.torrentFile()?.numFiles() ?: return
+            val want = HashSet<Int>()
+            claims.forEach { (k, c) -> if (c.hash == hash && k in live) want += c.idx }
+            for (i in 0 until n) h.filePriority(i, if (i in want) Priority.DEFAULT else Priority.IGNORE)
+            if (want.isEmpty()) h.pause() else h.resume()
+        } catch (e: Exception) {
+        }
+    }
+
     /** Stops the torrent (and, if asked, its saved pieces) once a job is cancelled or finished. */
     fun forget(id: String, deleteFiles: Boolean) {
-        val h = handles.remove(id) ?: return
+        live -= id
+        val c = claims.remove(id)
+        val h = handles.remove(id)
+        if (c != null && othersOn(c.hash, id)) {
+            // another episode of the same torrent still needs it: leave the torrent running, drop only this job's files
+            if (h != null) refresh(h, c.hash)
+            if (deleteFiles) c.files.forEach { f -> try { f.delete() } catch (e: Exception) { } }
+            return
+        }
+        if (h == null) return
         try {
             if (deleteFiles) sm?.remove(h, SessionHandle.DELETE_FILES) else sm?.remove(h)
         } catch (e: Exception) {
@@ -83,11 +116,6 @@ object RemoteTorrentDl {
         if (!dir.isDirectory || !dir.canWrite()) throw DlPermanent("Cannot write to ${dir.path}")
 
         val s = session()
-        val job = currentCoroutineContext()[Job]
-        val reg = job?.invokeOnCompletion {
-            // a pause (job cancelled, job still in the list): keep the handle, just stop it from using the network
-            handles[id]?.let { h -> try { h.pause() } catch (e: Exception) { } }
-        }
         try {
             s.download(j.url, dir, TorrentFlags.DEFAULT_DONT_DOWNLOAD)
             val hashHex = Regex("btih:([0-9a-fA-F]{40})").find(j.url)?.groupValues?.get(1)
@@ -95,6 +123,7 @@ object RemoteTorrentDl {
             val sha = Sha1Hash.parseHex(hashHex.lowercase())
             var h: TorrentHandle? = null
             var ti: org.libtorrent4j.TorrentInfo? = null
+            var movedRel: String? = null
             val t0 = System.currentTimeMillis()
             while (ti == null) {
                 currentCoroutineContext().ensureActive()
@@ -114,7 +143,9 @@ object RemoteTorrentDl {
             var idx = j.fileIdx
             if (idx !in 0 until fs.numFiles()) idx = bestFile(fs)
             val subIdx = j.subFiles.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0 until fs.numFiles() && it != idx }.distinct()
-            for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx || i in subIdx) Priority.DEFAULT else Priority.IGNORE)
+            val hashLc = hashHex.lowercase()
+            val mine = listOf(idx) + subIdx
+            claims[id] = Claim(hashLc, mine.toSet(), mine.map { File(dir, fs.filePath(it)) })
             val size = fs.fileSize(idx)
             // the torrent's own file name (with its real extension), never the client-supplied title
             val name = File(fs.filePath(idx)).name
@@ -122,7 +153,10 @@ object RemoteTorrentDl {
             // the finished video is already in the folder, so do not download it all over again
             val already = File(dir, name).let { it.isFile && it.length() == size } &&
                 !File(dir, fs.filePath(idx)).let { it.isFile && it.length() == size && it.path != File(dir, name).path }
-            if (!already) handle.resume()
+            if (!already) {
+                live += id
+                refresh(handle, hashLc)
+            }
             RemoteDl.upd(id) { copy(total = size, name = name, note = null) }
 
             var lastT = System.currentTimeMillis()
@@ -148,23 +182,42 @@ object RemoteTorrentDl {
             }
             val finalProg = if (already) LongArray(fs.numFiles()) { i -> File(dir, fs.filePath(i)).let { f -> if (f.isFile && f.length() == fs.fileSize(i)) fs.fileSize(i) else 0L } } else handle.fileProgress()
             // let go of the torrent first, so nothing is still writing while the files are moved
+            live -= id
+            claims.remove(id)
             handles.remove(id)
             AppLog.add("torrent", "Finished downloading $name, finishing up")
-            try {
-                s.remove(handle)
-            } catch (e: Exception) {
-            }
-            // removing is asynchronous: wait (briefly) until the session has really let go of the files
-            if (!already) {
-                val t1 = System.currentTimeMillis()
-                while (System.currentTimeMillis() - t1 < 6000) {
-                    val hh = try { s.find(sha) } catch (e: Exception) { null }
-                    if (hh == null || !hh.isValid) break
-                    delay(300)
+            val last = !othersOn(hashLc, id)
+            if (last) {
+                try {
+                    s.remove(handle)
+                } catch (e: Exception) {
                 }
+                // removing is asynchronous: wait (briefly) until the session has really let go of the files
+                if (!already) {
+                    val t1 = System.currentTimeMillis()
+                    while (System.currentTimeMillis() - t1 < 6000) {
+                        val hh = try { s.find(sha) } catch (e: Exception) { null }
+                        if (hh == null || !hh.isValid) break
+                        delay(300)
+                    }
+                }
+            } else {
+                // other episodes of this torrent are still downloading: keep the torrent, let libtorrent move this file itself
+                refresh(handle, hashLc)
+                var rel = fs.filePath(idx)
+                if (!already && rel.contains('/')) {
+                    try {
+                        handle.renameFile(idx, name)
+                        val t2 = System.currentTimeMillis()
+                        while (System.currentTimeMillis() - t2 < 5000 && !(File(dir, name).isFile && !File(dir, rel).exists())) delay(200)
+                        if (File(dir, name).isFile && !File(dir, rel).exists()) rel = name
+                    } catch (e: Exception) {
+                    }
+                }
+                movedRel = rel
             }
             // the video goes straight into the chosen folder, no folder of the torrent's own
-            val src = File(dir, fs.filePath(idx))
+            val src = File(dir, movedRel ?: fs.filePath(idx))
             val dst = if (already) File(dir, name) else if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d ->
                 if (src.renameTo(d)) {
                     AppLog.add("torrent", "Moved video to ${d.path}")
@@ -223,7 +276,11 @@ object RemoteTorrentDl {
         } catch (e: CancellationException) {
             throw e
         } finally {
-            reg?.dispose()
+            // a pause, a failure or a cancel: this job stops asking for its files; the torrent pauses when nobody else uses it
+            live -= id
+            val c = claims[id]
+            val h = handles[id]
+            if (c != null && h != null) refresh(h, c.hash)
         }
     }
 }
