@@ -116,6 +116,7 @@ sealed class Screen {
     data class Apps(val peerId: String) : Screen()
     data class Gallery(val sourceId: String) : Screen()
     data class Downloads(val peerId: String) : Screen()
+    object Sync : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -408,6 +409,7 @@ fun Root() {
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
                         is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
                         is Screen.Gallery -> GalleryScreen(sourceId = (screen as Screen.Gallery).sourceId, onBack = goHome)
+                        is Screen.Sync -> SyncScreen(onBack = goHome)
                         is Screen.Downloads -> DownloadsScreen(peerId = (screen as Screen.Downloads).peerId, onBack = goHome)
                     }
                 }

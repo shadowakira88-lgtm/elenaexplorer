@@ -26,6 +26,7 @@ class App : Application() {
             prev?.uncaughtException(t, e)
         }
         AppLog.add("app", "App started")
+        Sync.start()
         // why did the previous run end? (Android keeps the reason: native crash, out of memory, killed, ...)
         Thread {
             try {

@@ -329,12 +329,12 @@ private fun GalThumb(src: FileSource, e: FEntry, modifier: Modifier) {
 /** Small folder chooser used to pick which folders become albums. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderPicker(src: FileSource, onPick: (String, String) -> Unit, onClose: () -> Unit) {
+internal fun FolderPicker(src: FileSource, onPick: (String, String) -> Unit, onClose: () -> Unit, title: String = "Choose a folder for the album") {
     val p = remember(src.id) { PaneState(src).also { it.go(null) } }
     BackHandler { if (p.path != null) p.up() else onClose() }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Choose a folder for the album") },
+        title = { Text(title) },
         text = {
             Column {
                 Text(p.path ?: "Choose a storage", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

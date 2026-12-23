@@ -196,6 +196,13 @@ object Prefs {
             sp.edit().putString("favs", v).apply()
         }
 
+    /** Folder sync / backup jobs (kept only on this phone). */
+    var syncJson: String
+        get() = sp.getString("sync_jobs", "[]") ?: "[]"
+        set(v) {
+            sp.edit().putString("sync_jobs", v).apply()
+        }
+
     /** Folders chosen as gallery albums (kept only on this phone). */
     var albumsJson: String
         get() = sp.getString("albums", "[]") ?: "[]"

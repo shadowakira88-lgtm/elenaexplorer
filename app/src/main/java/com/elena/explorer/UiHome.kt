@@ -246,6 +246,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
 
         Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
         OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.fillMaxWidth()) { Text("Gallery") }
+        OutlinedButton(onClick = { go(Screen.Sync) }, Modifier.fillMaxWidth()) { Text("Folder sync backup") }
         OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
         val logCtx = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }
