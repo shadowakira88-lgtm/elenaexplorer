@@ -203,8 +203,8 @@ object Prefs {
             sp.edit().putString("albums", v).apply()
         }
 
+    /**
      * Folders the owner of this phone hid. An entry is a full path, or a star, slash and name for every folder with that name.
-     * Folders the owner of this phone hid. An entry is a full path, or "*/name" for every folder with that name.
      * Android's own ".thumbnails" folder is hidden from the start; it can be shown again in Settings.
      */
     fun hiddenFolders(): List<String> {
