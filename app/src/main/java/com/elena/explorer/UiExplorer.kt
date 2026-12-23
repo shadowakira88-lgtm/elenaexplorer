@@ -67,13 +67,50 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class SortBy(val label: String) { NAME("Name"), DATE("Newest first"), SIZE("Largest first") }
+enum class SortBy(val label: String) {
+    NAME("Name (A-Z)"),
+    NAME_DESC("Name (Z-A)"),
+    TYPE("Type (mp4, mkv, srt...)"),
+    DATE("Newest first"),
+    SIZE("Largest first"),
+}
+
+/** Compares names the way a person reads them: "E2" comes before "E10". */
+private val naturalOrder = Comparator<String> { a, b ->
+    var i = 0
+    var j = 0
+    var r = 0
+    while (r == 0 && i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            var ie = i
+            while (ie < a.length && a[ie].isDigit()) ie++
+            var je = j
+            while (je < b.length && b[je].isDigit()) je++
+            val na = a.substring(i, ie).trimStart('0')
+            val nb = b.substring(j, je).trimStart('0')
+            r = if (na.length != nb.length) na.length - nb.length else na.compareTo(nb)
+            i = ie
+            j = je
+        } else {
+            r = a[i].compareTo(b[j])
+            i++
+            j++
+        }
+    }
+    if (r != 0) r else (a.length - i) - (b.length - j)
+}
+
+private fun extOf(e: FEntry): String = if (e.dir) "" else e.name.substringAfterLast('.', "").lowercase()
 
 fun sortEntries(list: List<FEntry>, by: SortBy): List<FEntry> {
+    val byName = Comparator<FEntry> { a, b -> naturalOrder.compare(a.name.lowercase(), b.name.lowercase()) }
+    val dirsFirst = compareBy<FEntry> { !it.dir }
     val cmp: Comparator<FEntry> = when (by) {
-        SortBy.NAME -> compareBy<FEntry>({ !it.dir }, { it.name.lowercase() })
-        SortBy.DATE -> compareBy<FEntry>({ !it.dir }, { -it.mtime })
-        SortBy.SIZE -> compareBy<FEntry>({ !it.dir }, { -it.size })
+        SortBy.NAME -> dirsFirst.then(byName)
+        SortBy.NAME_DESC -> dirsFirst.then(byName.reversed())
+        SortBy.TYPE -> dirsFirst.thenBy { extOf(it) }.then(byName)
+        SortBy.DATE -> dirsFirst.thenBy { -it.mtime }
+        SortBy.SIZE -> dirsFirst.thenBy { -it.size }
     }
     return list.sortedWith(cmp)
 }
