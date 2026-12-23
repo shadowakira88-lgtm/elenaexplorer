@@ -117,11 +117,36 @@ sealed class Screen {
     data class Gallery(val sourceId: String) : Screen()
     data class Downloads(val peerId: String) : Screen()
     object Sync : Screen()
+    data class Rc(val peerId: String) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        @Volatile
+        var inst: MainActivity? = null
+    }
+
+    private val rcLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        if (r.resultCode == RESULT_OK && d != null) {
+            val i = Intent(this, RcService::class.java).putExtra("code", r.resultCode).putExtra("data", d)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        }
+    }
+
+    /** Android's own "Start now" dialog: the owner decides to share the screen. */
+    fun askRc() {
+        try {
+            rcLauncher.launch(getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+        } catch (e: Exception) {
+            toast("This device cannot share its screen")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        inst = this
+        if (intent?.getBooleanExtra("rc_ask", false) == true) window.decorView.post { askRc() }
         if (Build.VERSION.SDK_INT < 30 || BuildConfig.LEGACY) {
             requestPermissions(
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1,
@@ -141,6 +166,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("rc_ask", false)) askRc()
         Incoming.handle(intent)
         ExternalView.handle(intent)
     }
@@ -409,6 +435,7 @@ fun Root() {
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
                         is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
                         is Screen.Gallery -> GalleryScreen(sourceId = (screen as Screen.Gallery).sourceId, onBack = goHome)
+                        is Screen.Rc -> RemoteControlScreen(peerId = (screen as Screen.Rc).peerId, onBack = goHome)
                         is Screen.Sync -> SyncScreen(onBack = goHome)
                         is Screen.Downloads -> DownloadsScreen(peerId = (screen as Screen.Downloads).peerId, onBack = goHome)
                     }

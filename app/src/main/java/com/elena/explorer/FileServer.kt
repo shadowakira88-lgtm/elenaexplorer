@@ -302,6 +302,48 @@ class FileServer(private val port: Int) {
                     RemoteDl.clearFinished()
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/rc-info" -> sendJson(out, 200, Rc.infoJson())
+                "/api/rc-request" -> {
+                    Rc.request(Prefs.peers.value.firstOrNull { it.id == caller }?.name ?: "A paired device")
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-frame" -> {
+                    if (!Rc.active.value) throw SourceException("The owner has not allowed remote control yet. Tap Allow on that device.", 409)
+                    val since = req.q["since"]?.toLongOrNull() ?: -1L
+                    val sq = Rc.seq
+                    if (since == sq) {
+                        out.write("HTTP/1.1 204 No Content\r\nX-Seq: $sq\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".toByteArray())
+                    } else {
+                        val jp = Rc.jpeg((req.q["w"]?.toIntOrNull() ?: 720).coerceIn(160, 1280), (req.q["q"]?.toIntOrNull() ?: 55).coerceIn(20, 90))
+                            ?: throw SourceException("No picture yet", 409)
+                        out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nX-Seq: $sq\r\nContent-Length: ${jp.size}\r\nConnection: keep-alive\r\n\r\n").toByteArray())
+                        out.write(jp)
+                    }
+                }
+                "/api/rc-tap" -> {
+                    writable()
+                    Rc.requireInput().tap(need(req, "x").toFloat(), need(req, "y").toFloat(), req.q["ms"]?.toLongOrNull() ?: 50L)
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-swipe" -> {
+                    writable()
+                    Rc.requireInput().swipe(need(req, "x1").toFloat(), need(req, "y1").toFloat(), need(req, "x2").toFloat(), need(req, "y2").toFloat(), req.q["ms"]?.toLongOrNull() ?: 300L)
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-key" -> {
+                    writable()
+                    Rc.requireInput().key(need(req, "k"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-text" -> {
+                    writable()
+                    Rc.requireInput().text(need(req, "t"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-stop" -> {
+                    Rc.stop()
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/get" -> sendFile(req, out)
                 "/api/thumb" -> {
                     val t = LocalSource.thumb(need(req, "path")) ?: throw SourceException("No preview", 404)

@@ -157,6 +157,44 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "dl-clear").close()
     }
 
+    // ---- remote control of the other device ----
+
+    class RcFrame(val seq: Long, val jpeg: ByteArray?)
+
+    fun rcInfo(): JSONObject = json(exec("GET", "rc-info"))
+    fun rcRequest() {
+        exec("POST", "rc-request").close()
+    }
+
+    /** The newest picture of the other screen; [RcFrame.jpeg] is null when nothing changed since [since]. */
+    fun rcFrame(w: Int, q: Int, since: Long): RcFrame {
+        val r = exec("GET", "rc-frame", listOf("w" to "$w", "q" to "$q", "since" to "$since"))
+        r.use {
+            val sq = it.header("X-Seq")?.toLongOrNull() ?: 0L
+            return if (it.code == 204) RcFrame(sq, null) else RcFrame(sq, it.body?.bytes())
+        }
+    }
+
+    fun rcTap(x: Float, y: Float, ms: Long) {
+        exec("POST", "rc-tap", listOf("x" to "$x", "y" to "$y", "ms" to "$ms")).close()
+    }
+
+    fun rcSwipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+        exec("POST", "rc-swipe", listOf("x1" to "$x1", "y1" to "$y1", "x2" to "$x2", "y2" to "$y2", "ms" to "$ms")).close()
+    }
+
+    fun rcKey(k: String) {
+        exec("POST", "rc-key", listOf("k" to k)).close()
+    }
+
+    fun rcText(t: String) {
+        exec("POST", "rc-text", listOf("t" to t)).close()
+    }
+
+    fun rcStop() {
+        exec("POST", "rc-stop").close()
+    }
+
     fun installStatus(pkg: String): JSONObject = json(exec("GET", "install-status", listOf("pkg" to pkg)))
 
     fun launch(pkg: String) {

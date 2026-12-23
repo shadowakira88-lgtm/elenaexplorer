@@ -206,6 +206,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         )
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_download_simple, "Downloads", addr != null, row = true) }
+                            TextButton(onClick = { go(Screen.Rc(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_monitor_play, "Remote", addr != null, row = true) }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFF9CC7FF), true) {
@@ -262,6 +263,40 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 }
                 Switch(checked = vr.on, onCheckedChange = { Prefs.setVr(vr.copy(on = it)) })
             }
+        }
+
+        val rcActive by Rc.active.collectAsState()
+        val rcInput by Rc.inputOn.collectAsState()
+        val rcAsk by Rc.pending.collectAsState()
+        SectionCard("Remote control of this device") {
+            Text(
+                "Lets your paired devices see this screen" + (if (rcInput) " and tap, swipe and type on it" else "") +
+                    ". You must allow it each time (Android asks you), and the paired device needs Share ON for it here.",
+                fontSize = 13.sp,
+            )
+            Text(if (rcActive) "Screen is being shared right now" else "Not shared", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(if (rcInput) "Touch control: ON" else "Touch control: OFF (view only)", fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rcActive) OutlinedButton(onClick = { Rc.stop() }) { Text("Stop sharing") }
+                else Button(onClick = { MainActivity.inst?.askRc() }) { Text("Allow now") }
+                if (!rcInput) OutlinedButton(onClick = {
+                    try {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Exception) {
+                        toast("Cannot open Accessibility settings")
+                    }
+                }) { Text("Turn on touch control") }
+            }
+            if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
+        }
+        rcAsk?.let { who ->
+            AlertDialog(
+                onDismissRequest = { Rc.pending.value = null },
+                title = { Text("$who wants to see this screen") },
+                text = { Text("Allow it to see" + (if (rcInput) " and control" else "") + " this device now?") },
+                confirmButton = { TextButton(onClick = { Rc.pending.value = null; MainActivity.inst?.askRc() }) { Text("Allow") } },
+                dismissButton = { TextButton(onClick = { Rc.pending.value = null }) { Text("Deny") } },
+            )
         }
 
         SectionCard("Keypad") {
