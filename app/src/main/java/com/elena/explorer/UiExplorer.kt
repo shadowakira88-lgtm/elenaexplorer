@@ -590,7 +590,7 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                             FocusRow({ doAct(Act.MOVE_OTHER) }) { Text("Move to other pane") }
                         }
                         if (cur != null) FocusRow({ doAct(Act.RENAME) }) { Text("Rename") }
-                        if (cur != null && cur.isDir) FocusRow({
+                        if (cur != null && cur.dir) FocusRow({
                             dlg = null
                             val hp = cur.path
                             val hs = pane.source
