@@ -52,6 +52,24 @@ fun SectionCard(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** Duotone icon + label for the buttons of a paired device (icon above the label, or beside it for a wide button). */
+@Composable
+private fun IconLabel(icon: Int, label: String, enabled: Boolean, row: Boolean = false) {
+    val tint = if (enabled) PhBlue else PhBlue.copy(alpha = 0.4f)
+    if (row) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PhIcon(icon, tint = tint)
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PhIcon(icon, tint = tint)
+            Text(label)
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(go: (Screen) -> Unit) {
     val ctx = LocalContext.current
@@ -146,7 +164,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
                                 .size(10.dp)
                                 .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
+                        PhIcon(deviceIconRes(p.name), tint = if (addr != null) PhGreen else PhBlue)
+                        Spacer(Modifier.width(10.dp))
                         Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
                         if (isOpen) {
                             val del = RoundedCornerShape(10.dp)
@@ -156,26 +176,26 @@ fun HomeScreen(go: (Screen) -> Unit) {
                                     .kpNav({ removing = p }, shape = del)
                                     .clickable { removing = p },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("🗑", fontSize = 20.sp) }
+                            ) { PhIcon(R.drawable.ph_trash) }
                         }
                     }
                     if (isOpen) {
                         Text(
                             addr ?: "not reachable right now",
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 36.dp),
+                            modifier = Modifier.padding(start = 56.dp),
                         )
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Downloads") }
+                            TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_download_simple, "Downloads", addr != null, row = true) }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 Panes.b.switchTo(RemoteSource(p.id))
                                 Panes.dual = true
                                 go(Screen.Explorer)
-                            }, Modifier.weight(1f)) { Text("Browse") }
-                            TextButton(onClick = { go(Screen.Gallery(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Gallery") }
-                            TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Apps") }
+                            }, Modifier.weight(1f)) { IconLabel(R.drawable.ph_folder_open, "Browse", true) }
+                            TextButton(onClick = { go(Screen.Gallery(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_images, "Gallery", addr != null) }
+                            TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_squares_four, "Apps", addr != null) }
                             // Share: ON (bright) = this device may open the files on this phone, OFF (dark) = it may not
                             val sh = RoundedCornerShape(50)
                             Box(
@@ -188,20 +208,31 @@ fun HomeScreen(go: (Screen) -> Unit) {
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    if (p.share) "Share ON" else "Share OFF",
-                                    color = if (p.share) Color(0xFF06223F) else Color(0xFF6B7A90),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    PhIcon(R.drawable.ph_share_network, tint = if (p.share) Color(0xFF06223F) else PhBlue)
+                                    Text(
+                                        if (p.share) "Share ON" else "Share OFF",
+                                        color = if (p.share) Color(0xFF06223F) else Color(0xFF6B7A90),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { go(Screen.AddDevice) }) { Text("Add device") }
-                OutlinedButton(onClick = { pingTick++ }) { Text("Refresh") }
+                Button(onClick = { go(Screen.AddDevice) }) {
+                    PhIcon(R.drawable.ph_plus_circle, tint = MaterialTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add device")
+                }
+                OutlinedButton(onClick = { pingTick++ }) {
+                    PhIcon(R.drawable.ph_arrows_clockwise)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Refresh")
+                }
             }
         }
 

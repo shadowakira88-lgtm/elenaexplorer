@@ -186,9 +186,9 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                     })
                     Spacer(Modifier.width(6.dp))
                 }
-                VBtn("⤴", { shareFile(ctx, src, e) })
+                VBtn("", { shareFile(ctx, src, e) }, icon = R.drawable.ph_share_network)
                 Spacer(Modifier.width(6.dp))
-                VBtn("🗑", { askDelete = true })
+                VBtn("", { askDelete = true }, icon = R.drawable.ph_trash)
             }
             // previous / next
             if (idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
@@ -257,7 +257,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
 }
 
 @Composable
-internal fun VBtn(label: String, onClick: () -> Unit, big: Boolean = false) {
+internal fun VBtn(label: String, onClick: () -> Unit, big: Boolean = false, icon: Int? = null) {
     Box(
         Modifier
             .size(if (big) 54.dp else 44.dp)
@@ -266,7 +266,9 @@ internal fun VBtn(label: String, onClick: () -> Unit, big: Boolean = false) {
             .kpNav(onClick, shape = CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, fontSize = if (big) 22.sp else 18.sp) }
+    ) {
+        if (icon != null) PhIcon(icon) else Text(label, color = Color.White, fontSize = if (big) 22.sp else 18.sp)
+    }
 }
 
 private class Zoom {

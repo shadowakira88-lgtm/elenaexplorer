@@ -195,7 +195,7 @@ fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             val cover = media?.firstOrNull()
-                            if (cover != null) GalThumb(src, cover, Modifier.fillMaxSize()) else Text("🖼", fontSize = 36.sp)
+                            if (cover != null) GalThumb(src, cover, Modifier.fillMaxSize()) else PhIcon(R.drawable.ph_images, size = 36.dp)
                         }
                         Text(a.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         Text(
@@ -352,13 +352,15 @@ private fun FolderPicker(src: FileSource, onPick: (String, String) -> Unit, onCl
                         } else {
                             val dirs = p.entries.filter { it.dir }.sortedBy { it.name.lowercase() }
                             itemsIndexed(dirs, key = { _, e -> e.path }) { _, e ->
-                                Text(
-                                    "📁  " + e.name,
+                                Row(
                                     Modifier.fillMaxWidth().kpNav({ p.go(e.path) }, shape = RoundedCornerShape(6.dp))
                                         .combinedClickable(onClick = { p.go(e.path) }, onLongClick = null).padding(12.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PhIcon(R.drawable.ph_folder_open)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
