@@ -332,6 +332,10 @@ class FileServer(private val port: Int) {
                     LocalSource.delete(need(req, "path"), req.q["recursive"] == "1")
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/hide" -> {
+                    LocalSource.setHidden(need(req, "path"), req.q["on"] != "0")
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/copy" -> {
                     writable()
                     LocalSource.copyWithin(need(req, "path"), need(req, "to"))

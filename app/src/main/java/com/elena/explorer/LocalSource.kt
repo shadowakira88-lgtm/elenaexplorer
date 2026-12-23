@@ -105,7 +105,13 @@ object LocalSource : FileSource {
             )
         }
         val arr = d.listFiles() ?: throw SourceException("Cannot read this folder", 403)
-        return arr.map { entry(it) }
+        return arr.filterNot { it.isDirectory && Prefs.isHiddenFolder(it.path, it.name) }.map { entry(it) }
+    }
+
+    override fun setHidden(path: String, hidden: Boolean) {
+        val f = jail(path)
+        if (!f.isDirectory) throw SourceException("Not a folder", 404)
+        Prefs.setHiddenFolder(f.path, hidden)
     }
 
     override fun stat(path: String): FEntry? {

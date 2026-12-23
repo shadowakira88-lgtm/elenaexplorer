@@ -185,6 +185,19 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Prefs.hideEmptyStd = it
             })
         }
+        var hiddenList by remember { mutableStateOf(Prefs.hiddenFolders()) }
+        Text("Hidden folders", fontWeight = FontWeight.Bold)
+        Text("Folders hidden on this phone, also for the other paired devices and Shadow Kodi that browse it. Use \"Hide this folder\" in the file menu to add one.", fontSize = 13.sp)
+        if (hiddenList.isEmpty()) Text("None", fontSize = 13.sp)
+        for (h in hiddenList) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (h.startsWith("*/")) "Every folder named ${h.substring(2)}" else h, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    Prefs.setHiddenFolder(h, false)
+                    hiddenList = Prefs.hiddenFolders()
+                }) { Text("Show") }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Start sharing after reboot", fontWeight = FontWeight.Bold)

@@ -590,6 +590,20 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                             FocusRow({ doAct(Act.MOVE_OTHER) }) { Text("Move to other pane") }
                         }
                         if (cur != null) FocusRow({ doAct(Act.RENAME) }) { Text("Rename") }
+                        if (cur != null && cur.isDir) FocusRow({
+                            dlg = null
+                            val hp = cur.path
+                            val hs = pane.source
+                            appScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { hs.setHidden(hp, true) }
+                                    toast("Hidden. Show it again in Settings of the phone that owns the folder")
+                                    pane.refresh()
+                                } catch (ex: Exception) {
+                                    toast(ex.message ?: "Could not hide")
+                                }
+                            }
+                        }) { Text("Hide this folder") }
                         if (cur != null || hasSel) {
                             FocusRow({ doAct(Act.DELETE) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                         }

@@ -108,6 +108,10 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "delete", listOf("path" to path, "recursive" to if (recursive) "1" else "0")).close()
     }
 
+    override fun setHidden(path: String, hidden: Boolean) {
+        exec("POST", "hide", listOf("path" to path, "on" to if (hidden) "1" else "0")).close()
+    }
+
     override fun rename(from: String, to: String) {
         exec("POST", "rename", listOf("path" to from, "to" to to)).close()
     }

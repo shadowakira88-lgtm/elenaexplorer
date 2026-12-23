@@ -37,6 +37,11 @@ interface FileSource {
     fun delete(path: String, recursive: Boolean)
     fun rename(from: String, to: String)
     fun copyWithin(from: String, to: String)
+
+    /** Hide or show a folder in the lists of this device (the owner keeps the list, so every paired device sees it). */
+    fun setHidden(path: String, hidden: Boolean) {
+        throw SourceException("Not supported here", 400)
+    }
     fun openRead(path: String): InputStream
 
     /** Small JPEG preview of an image or video, or null. */

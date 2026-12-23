@@ -203,6 +203,28 @@ object Prefs {
             sp.edit().putString("albums", v).apply()
         }
 
+    /**
+     * Folders the owner of this phone hid. An entry is a full path, or "*/name" for every folder with that name.
+     * Android's own ".thumbnails" folder is hidden from the start; it can be shown again in Settings.
+     */
+    fun hiddenFolders(): List<String> {
+        if (!sp.getBoolean("hidden_init", false)) {
+            sp.edit().putStringSet("hidden_folders", setOf("*/.thumbnails")).putBoolean("hidden_init", true).apply()
+        }
+        return (sp.getStringSet("hidden_folders", emptySet()) ?: emptySet()).sorted()
+    }
+
+    fun isHiddenFolder(path: String, name: String): Boolean {
+        val l = hiddenFolders()
+        return l.contains(path) || l.contains("*/$name")
+    }
+
+    fun setHiddenFolder(entry: String, on: Boolean) {
+        val s = hiddenFolders().toMutableSet()
+        if (on) s.add(entry) else s.remove(entry)
+        sp.edit().putStringSet("hidden_folders", s).apply()
+    }
+
     /** Hide empty standard folders (Movies, Music, Pictures...) that Android keeps recreating. */
     var hideEmptyStd: Boolean
         get() = sp.getBoolean("hide_std", true)
