@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionHandle
 import org.libtorrent4j.SessionManager
@@ -88,6 +89,24 @@ object RemoteTorrentDl {
         try {
             if (deleteFiles) sm?.remove(h, SessionHandle.DELETE_FILES) else sm?.remove(h)
         } catch (e: Exception) {
+        }
+    }
+
+
+    /** Takes a finished torrent out of the session some time after its job is done (nothing may still need it by then). */
+    private fun scheduleRemove(hash: String, sha: Sha1Hash) {
+        appScope.launch {
+            delay(45_000)
+            if (claims.any { it.value.hash == hash }) return@launch
+            try {
+                val s = sm ?: return@launch
+                val hh = s.find(sha) ?: return@launch
+                AppLog.add("torrent", "step: removing finished torrent from the engine")
+                s.remove(hh)
+                AppLog.add("torrent", "step: removed")
+            } catch (e: Exception) {
+                AppLog.add("torrent", "remove failed", e)
+            }
         }
     }
 
@@ -188,19 +207,20 @@ object RemoteTorrentDl {
             AppLog.add("torrent", "Finished downloading $name, finishing up")
             val last = !othersOn(hashLc, id)
             if (last) {
+                // do NOT tear the torrent down while the finished file is still being moved: the app was closing by itself
+                // a few seconds after "finishing up" (inside the torrent engine). Stop and flush it now, remove it later.
+                AppLog.add("torrent", "step: pausing torrent")
                 try {
-                    s.remove(handle)
+                    handle.pause()
                 } catch (e: Exception) {
                 }
-                // removing is asynchronous: wait (briefly) until the session has really let go of the files
-                if (!already) {
-                    val t1 = System.currentTimeMillis()
-                    while (System.currentTimeMillis() - t1 < 6000) {
-                        val hh = try { s.find(sha) } catch (e: Exception) { null }
-                        if (hh == null || !hh.isValid) break
-                        delay(300)
-                    }
+                try {
+                    handle.flushCache()
+                } catch (e: Exception) {
                 }
+                AppLog.add("torrent", "step: paused")
+                if (!already) delay(1500)
+                scheduleRemove(hashLc, sha)
             } else {
                 // other episodes of this torrent are still downloading: keep the torrent, let libtorrent move this file itself
                 refresh(handle, hashLc)
