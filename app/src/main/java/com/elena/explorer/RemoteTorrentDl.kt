@@ -115,16 +115,20 @@ object RemoteTorrentDl {
             if (idx !in 0 until fs.numFiles()) idx = bestFile(fs)
             val subIdx = j.subFiles.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 0 until fs.numFiles() && it != idx }.distinct()
             for (i in 0 until fs.numFiles()) handle.filePriority(i, if (i == idx || i in subIdx) Priority.DEFAULT else Priority.IGNORE)
-            handle.resume()
             val size = fs.fileSize(idx)
             // the torrent's own file name (with its real extension), never the client-supplied title
             val name = File(fs.filePath(idx)).name
+            // the app was closed right after the download finished but before the job was marked done:
+            // the finished video is already in the folder, so do not download it all over again
+            val already = File(dir, name).let { it.isFile && it.length() == size } &&
+                !File(dir, fs.filePath(idx)).let { it.isFile && it.length() == size && it.path != File(dir, name).path }
+            if (!already) handle.resume()
             RemoteDl.upd(id) { copy(total = size, name = name, note = null) }
 
             var lastT = System.currentTimeMillis()
             var lastDone = 0L
             var videoDoneAt = 0L
-            while (true) {
+            while (!already) {
                 currentCoroutineContext().ensureActive()
                 val prog = handle.fileProgress()
                 val done = prog.getOrElse(idx) { 0L }
@@ -142,7 +146,7 @@ object RemoteTorrentDl {
                 }
                 delay(1000)
             }
-            val finalProg = handle.fileProgress()
+            val finalProg = if (already) LongArray(fs.numFiles()) { i -> File(dir, fs.filePath(i)).let { f -> if (f.isFile && f.length() == fs.fileSize(i)) fs.fileSize(i) else 0L } } else handle.fileProgress()
             // let go of the torrent first, so nothing is still writing while the files are moved
             handles.remove(id)
             try {
@@ -151,7 +155,7 @@ object RemoteTorrentDl {
             }
             // the video goes straight into the chosen folder, no folder of the torrent's own
             val src = File(dir, fs.filePath(idx))
-            val dst = if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d -> if (!src.renameTo(d)) { src.copyTo(d, overwrite = true); src.delete() } }
+            val dst = if (already) File(dir, name) else if (src.name == name && src.parentFile == dir) src else File(dir, name).also { d -> if (!src.renameTo(d)) { src.copyTo(d, overwrite = true); src.delete() } }
             // subtitle files go next to the video and take its name: Movie.srt (several of one kind: Movie.eng.srt, Movie.may.srt)
             val subs = ArrayList<Triple<File, String, String>>() // file, language label, extension
             for (si in subIdx) {
