@@ -321,7 +321,7 @@ private fun GalThumb(src: FileSource, e: FEntry, modifier: Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Text(iconFor(e), fontSize = 22.sp)
+            PhIcon(iconFor(e))
         }
     }
 }
@@ -343,11 +343,15 @@ private fun FolderPicker(src: FileSource, onPick: (String, String) -> Unit, onCl
                     LazyColumn(Modifier.fillMaxSize()) {
                         if (p.path == null) {
                             itemsIndexed(p.roots, key = { _, r -> r.path }) { _, r ->
-                                Text(
-                                    "💾  " + r.label,
+                                Row(
                                     Modifier.fillMaxWidth().kpNav({ p.go(r.path) }, shape = RoundedCornerShape(6.dp))
                                         .combinedClickable(onClick = { p.go(r.path) }, onLongClick = null).padding(12.dp),
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PhIcon(R.drawable.ph_hard_drive)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(r.label)
+                                }
                             }
                         } else {
                             val dirs = p.entries.filter { it.dir }.sortedBy { it.name.lowercase() }

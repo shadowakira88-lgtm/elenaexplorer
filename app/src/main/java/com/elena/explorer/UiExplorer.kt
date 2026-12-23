@@ -328,15 +328,16 @@ fun openFile(ctx: Context, src: FileSource, e: FEntry) {
     }
 }
 
-fun iconFor(e: FEntry): String {
-    if (e.dir) return "📁"
+@androidx.annotation.DrawableRes
+fun iconFor(e: FEntry): Int {
+    if (e.dir) return R.drawable.ph_folder
     return when (e.name.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "🖼"
-        "mp4", "mkv", "avi", "mov", "webm", "3gp" -> "🎬"
-        "mp3", "m4a", "wav", "flac", "ogg", "aac" -> "🎵"
-        "zip", "rar", "7z", "tar", "gz" -> "🗜"
-        "apk" -> "📦"
-        else -> "📄"
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> R.drawable.ph_file_image
+        "mp4", "mkv", "avi", "mov", "webm", "3gp" -> R.drawable.ph_file_video
+        "mp3", "m4a", "wav", "flac", "ogg", "aac" -> R.drawable.ph_file_audio
+        "zip", "rar", "7z", "tar", "gz" -> R.drawable.ph_file_zip
+        "apk" -> R.drawable.ph_package
+        else -> R.drawable.ph_file
     }
 }
 
@@ -864,7 +865,7 @@ fun PaneView(
                     onActivate()
                     if (here == null) toast("Open a folder first, then tap the star")
                     else toggleFav(p, here)
-                }) { Text(if (isFav) "★" else "☆") }
+                }) { PhIcon(R.drawable.ph_star, tint = if (isFav) PhBlue else PhBlue.copy(alpha = 0.45f)) }
             }
             TextButton(onClick = { onActivate(); p.up() }, enabled = p.canGoUp()) { Text("Up") }
             TextButton(onClick = { onActivate(); p.refresh() }) { Text("Refresh") }
@@ -980,7 +981,7 @@ fun PaneView(
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("💾", fontSize = 22.sp)
+                            PhIcon(R.drawable.ph_hard_drive)
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(r.label, fontWeight = FontWeight.Bold)
@@ -1006,7 +1007,7 @@ fun PaneView(
                                 .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("⭐", fontSize = 22.sp)
+                            PhIcon(R.drawable.ph_star)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(f.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1105,7 +1106,7 @@ fun FileRow(src: FileSource, e: FEntry, cursor: Boolean, selected: Boolean, sele
                     Text("▶", fontSize = 14.sp, color = Color.White, modifier = Modifier.background(Color(0x99000000), RoundedCornerShape(10.dp)).padding(horizontal = 5.dp))
                 }
             } else {
-                Text(iconFor(e), fontSize = 26.sp)
+                PhIcon(iconFor(e))
             }
         }
         Spacer(Modifier.width(10.dp))
