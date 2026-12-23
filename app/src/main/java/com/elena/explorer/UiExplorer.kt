@@ -948,6 +948,20 @@ fun PaneView(
                 val shareCtx = androidx.compose.ui.platform.LocalContext.current
                 TextButton(onClick = { shareFiles(shareCtx, p.source, sel) }) { Text("Share") }
                 if (sel.size == 1) TextButton(onClick = { onDlg(Dlg.Rename(p, sel[0])) }) { Text("Rename") }
+                if (sel.any { it.dir }) TextButton(onClick = {
+                    val dirs = sel.filter { it.dir }
+                    val hs = p.source
+                    appScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { dirs.forEach { hs.setHidden(it.path, true) } }
+                            toast(if (dirs.size == 1) "Hidden. Show it again in Settings of the phone that owns the folder" else "${dirs.size} folders hidden. Show them again in Settings of the phone that owns them")
+                            p.selected = emptySet()
+                            p.refresh()
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not hide")
+                        }
+                    }
+                }) { Text("Hide") }
                 TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }
                 TextButton(onClick = { p.selected = emptySet() }) { Text("Clear") }
