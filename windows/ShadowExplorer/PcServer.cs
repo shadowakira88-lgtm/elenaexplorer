@@ -24,6 +24,8 @@ public sealed class PcIdentity
     public string PfxBase64 { get; set; } = "";
     public int Port { get; set; } = 8443;
     public bool ReadOnly { get; set; }
+    /// <summary>Paired devices may see and control this PC's screen (off until the owner switches it on in Settings).</summary>
+    public bool RemoteControl { get; set; }
     public bool WanPublish { get; set; }
     public int WanPort { get; set; }
     public string WanSecret { get; set; } = "";
@@ -283,6 +285,15 @@ public sealed class PcServer
     private static string Need(Req r, string k) =>
         r.Q.TryGetValue(k, out var v) ? v : throw new SrvEx("Missing parameter: " + k, 400);
 
+    private void RcAllowed()
+    {
+        if (!_id.RemoteControl) throw new SrvEx("Remote control is switched off on this PC. Open Shadow Explorer on the PC > Settings > Allow remote control.", 409);
+        if (_id.ReadOnly) throw new SrvEx("This PC is in read-only mode", 403);
+    }
+
+    private static double RcNum(Req r, string k) =>
+        double.TryParse(Need(r, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : throw new SrvEx("Bad number: " + k, 400);
+
     private void Writable()
     {
         if (_id.ReadOnly) throw new SrvEx("This PC is in read-only mode", 403);
@@ -373,6 +384,56 @@ public sealed class PcServer
                     break;
                 case "/api/launch":
                     throw new SrvEx("Opening apps is not supported on a Windows PC", 404);
+                case "/api/rc-info":
+                {
+                    var (sw, sh) = PcRc.ScreenSize();
+                    await SendJson(o, 200, new JsonObject { ["active"] = _id.RemoteControl, ["input"] = _id.RemoteControl, ["w"] = sw, ["h"] = sh, ["platform"] = "windows" });
+                    break;
+                }
+                case "/api/rc-request":
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-frame":
+                {
+                    RcAllowed();
+                    var since = req.Q.TryGetValue("since", out var sv) && long.TryParse(sv, out var sl) ? sl : -1L;
+                    var rw = req.Q.TryGetValue("w", out var wv) && int.TryParse(wv, out var wi) ? Math.Clamp(wi, 160, 1280) : 720;
+                    var rq = req.Q.TryGetValue("q", out var qv) && int.TryParse(qv, out var qi) ? qi : 55;
+                    var (seq, jpg) = await Task.Run(() => PcRc.Frame(rw, rq, since));
+                    if (jpg == null)
+                    {
+                        await o.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 204 No Content\r\nX-Seq: {seq}\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"));
+                    }
+                    else
+                    {
+                        await o.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nX-Seq: {seq}\r\nContent-Length: {jpg.Length}\r\nConnection: keep-alive\r\n\r\n"));
+                        await o.WriteAsync(jpg);
+                    }
+                    break;
+                }
+                case "/api/rc-tap":
+                    RcAllowed();
+                    PcRc.Tap(RcNum(req, "x"), RcNum(req, "y"), req.Q.TryGetValue("ms", out var tms) && long.TryParse(tms, out var tl) ? tl : 50);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-swipe":
+                    RcAllowed();
+                    PcRc.Swipe(RcNum(req, "x1"), RcNum(req, "y1"), RcNum(req, "x2"), RcNum(req, "y2"), req.Q.TryGetValue("ms", out var sms) && long.TryParse(sms, out var sl2) ? sl2 : 300);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-key":
+                    RcAllowed();
+                    try { PcRc.KeyName(Need(req, "k")); } catch (InvalidOperationException) { throw new SrvEx("Unknown key", 400); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-text":
+                    RcAllowed();
+                    PcRc.Text(Need(req, "t"));
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-stop":
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/get":
                     await SendFile(req, o);
                     break;

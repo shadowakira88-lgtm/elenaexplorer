@@ -160,7 +160,7 @@ public sealed class MainForm : Form
         using var f = new Form
         {
             Text = "Settings",
-            ClientSize = new Size(480, 440),
+            ClientSize = new Size(480, 480),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -191,6 +191,7 @@ public sealed class MainForm : Form
             Location = new Point(16, 330),
             Size = new Size(440, 56),
         };
+        var rcCb = new CheckBox { Text = "Allow remote control (paired phones can see and control this PC's screen)", Checked = _pc.RemoteControl, AutoSize = true, Location = new Point(16, 392) };
         var save = MakeButton("Save", (_, _) =>
         {
             var n = name.Text.Trim();
@@ -198,6 +199,7 @@ public sealed class MainForm : Form
             var changed = n != _pc.Name || (int)port.Value != _pc.Port;
             _pc.Name = n;
             _pc.ReadOnly = ro.Checked;
+            _pc.RemoteControl = rcCb.Checked;
             _pc.WanPublish = wanCb.Checked;
             _pc.WanPort = (int)wanPort.Value;
             var newPort = (int)port.Value;
@@ -220,10 +222,10 @@ public sealed class MainForm : Form
             f.DialogResult = DialogResult.OK;
             if (changed) MessageBox.Show("Saved. Press My PC code (QR) and scan it again on the phone.", "Shadow Explorer");
         }, true);
-        save.Location = new Point(16, 396);
+        save.Location = new Point(16, 436);
         var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
-        cancel.Location = new Point(100, 396);
-        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, save, cancel });
+        cancel.Location = new Point(100, 436);
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, save, cancel });
         f.ShowDialog(this);
     }
 

@@ -1,0 +1,179 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows.Forms;
+
+namespace ShadowExplorer;
+
+/// <summary>Remote control of this PC: the screen as JPEG pictures, and mouse / keyboard input from a paired phone.</summary>
+internal static class PcRc
+{
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+    private const uint LEFTDOWN = 0x2, LEFTUP = 0x4, RIGHTDOWN = 0x8, RIGHTUP = 0x10, WHEEL = 0x800;
+    private const uint KEYUP = 0x2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT { public uint type; public InputUnion u; }
+
+    private static long _seq;
+    private static byte[]? _lastHash;
+    private static byte[]? _lastJpeg;
+    private static int _lastW, _lastQ;
+    private static readonly object Lock = new();
+
+    public static (int w, int h) ScreenSize()
+    {
+        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        return (b.Width, b.Height);
+    }
+
+    /// <summary>Newest picture of the screen. [since] equal to the returned sequence number means "nothing changed" (jpeg = null).</summary>
+    public static (long seq, byte[]? jpeg) Frame(int w, int q, long since)
+    {
+        lock (Lock)
+        {
+            var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+            using var full = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppRgb);
+            using (var g = Graphics.FromImage(full))
+            {
+                g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size);
+                // the mouse pointer is not part of a screen copy: draw a small arrow where it is
+                var p = Cursor.Position;
+                var cx = p.X - b.X;
+                var cy = p.Y - b.Y;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var arrow = new[] { new Point(cx, cy), new Point(cx, cy + 20), new Point(cx + 5, cy + 15), new Point(cx + 9, cy + 23), new Point(cx + 12, cy + 21), new Point(cx + 8, cy + 14), new Point(cx + 15, cy + 14) };
+                g.FillPolygon(Brushes.White, arrow);
+                g.DrawPolygon(Pens.Black, arrow);
+            }
+            var tw = Math.Min(w, b.Width);
+            var th = Math.Max(1, b.Height * tw / b.Width);
+            using var small = new Bitmap(tw, th, PixelFormat.Format32bppRgb);
+            using (var g2 = Graphics.FromImage(small))
+            {
+                g2.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g2.DrawImage(full, 0, 0, tw, th);
+            }
+            using var ms = new MemoryStream();
+            var enc = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
+            using var ep = new EncoderParameters(1);
+            ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Clamp(q, 20, 90));
+            small.Save(ms, enc, ep);
+            var jpg = ms.ToArray();
+            var h = SHA1.HashData(jpg);
+            if (_lastHash == null || !h.AsSpan().SequenceEqual(_lastHash) || _lastW != w || _lastQ != q)
+            {
+                _lastHash = h;
+                _lastW = w;
+                _lastQ = q;
+                _lastJpeg = jpg;
+                _seq++;
+            }
+            return (_seq, since == _seq ? null : _lastJpeg);
+        }
+    }
+
+    private static Point ToScreen(double nx, double ny)
+    {
+        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        return new Point(b.X + (int)(Math.Clamp(nx, 0, 1) * (b.Width - 1)), b.Y + (int)(Math.Clamp(ny, 0, 1) * (b.Height - 1)));
+    }
+
+    /// <summary>A tap is a left click, a long press is a right click.</summary>
+    public static void Tap(double nx, double ny, long ms)
+    {
+        var p = ToScreen(nx, ny);
+        SetCursorPos(p.X, p.Y);
+        Thread.Sleep(20);
+        if (ms >= 450)
+        {
+            mouse_event(RIGHTDOWN, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero);
+        }
+        else
+        {
+            mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        }
+    }
+
+    /// <summary>A quick swipe scrolls the page under the pointer; a slow one (about a second) drags with the left button.</summary>
+    public static void Swipe(double x1, double y1, double x2, double y2, long ms)
+    {
+        var a = ToScreen(x1, y1);
+        var b = ToScreen(x2, y2);
+        SetCursorPos(a.X, a.Y);
+        Thread.Sleep(20);
+        if (ms >= 700)
+        {
+            mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+            const int steps = 12;
+            for (var i = 1; i <= steps; i++)
+            {
+                SetCursorPos(a.X + (b.X - a.X) * i / steps, a.Y + (b.Y - a.Y) * i / steps);
+                Thread.Sleep(15);
+            }
+            mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
+        }
+        else
+        {
+            var delta = (int)((y2 - y1) * 3600); // finger up = page goes down (negative wheel)
+            if (delta != 0) mouse_event(WHEEL, 0, 0, delta, UIntPtr.Zero);
+        }
+    }
+
+    private static void Key(byte vk, params byte[] mods)
+    {
+        foreach (var m in mods) keybd_event(m, 0, 0, UIntPtr.Zero);
+        keybd_event(vk, 0, 0, UIntPtr.Zero);
+        keybd_event(vk, 0, KEYUP, UIntPtr.Zero);
+        foreach (var m in mods.Reverse()) keybd_event(m, 0, KEYUP, UIntPtr.Zero);
+    }
+
+    public static void KeyName(string k)
+    {
+        const byte VK_BACK = 0x08, VK_RETURN = 0x0D, VK_MENU = 0x12, VK_LEFT = 0x25, VK_TAB = 0x09, VK_LWIN = 0x5B;
+        switch (k)
+        {
+            case "back": Key(VK_LEFT, VK_MENU); break; // Alt+Left: back in a browser or Explorer
+            case "home": Key(VK_LWIN); break; // Start menu
+            case "recents": Key(VK_TAB, VK_LWIN); break; // Win+Tab: all windows
+            case "backspace": Key(VK_BACK); break;
+            case "enter": Key(VK_RETURN); break;
+            default: throw new InvalidOperationException("Unknown key");
+        }
+    }
+
+    /// <summary>Types the text into whatever has the keyboard focus (as real unicode keystrokes).</summary>
+    public static void Text(string t)
+    {
+        foreach (var ch in t)
+        {
+            var down = new INPUT { type = 1 };
+            down.u.ki = new KEYBDINPUT { wVk = 0, wScan = ch, dwFlags = 0x4 };
+            var up = new INPUT { type = 1 };
+            up.u.ki = new KEYBDINPUT { wVk = 0, wScan = ch, dwFlags = 0x4 | KEYUP };
+            SendInput(2, new[] { down, up }, Marshal.SizeOf<INPUT>());
+        }
+    }
+}
