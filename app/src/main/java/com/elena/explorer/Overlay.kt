@@ -1,5 +1,6 @@
 package com.elena.explorer
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -7,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +56,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -281,19 +287,87 @@ private fun PromptBody(
     val ctx = LocalContext.current
     var text by remember { mutableStateOf(initial) }
     var cur by remember { mutableStateOf(initial.length) }
+    var anchor by remember { mutableStateOf<Int?>(null) }
+    var selMode by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var shift by remember { mutableStateOf(false) }
     var sym by remember { mutableStateOf(false) }
 
+    /** The highlighted part, or null when nothing is selected. */
+    fun sel(): IntRange? {
+        val a = anchor ?: return null
+        val lo = minOf(a, cur).coerceIn(0, text.length)
+        val hi = maxOf(a, cur).coerceIn(0, text.length)
+        return if (hi > lo) lo until hi else null
+    }
+
     fun insert(s: String) {
-        text = text.substring(0, cur) + s + text.substring(cur)
-        cur += s.length
+        val r = sel()
+        if (r != null) {
+            text = text.substring(0, r.first) + s + text.substring(r.last + 1)
+            cur = r.first + s.length
+        } else {
+            text = text.substring(0, cur) + s + text.substring(cur)
+            cur += s.length
+        }
+        anchor = null
+        selMode = false
     }
 
     fun back() {
-        if (cur > 0) {
+        val r = sel()
+        if (r != null) {
+            text = text.removeRange(r.first, r.last + 1)
+            cur = r.first
+        } else if (cur > 0) {
             text = text.removeRange(cur - 1, cur)
             cur--
         }
+        anchor = null
+        selMode = false
+    }
+
+    fun move(d: Int) {
+        if (selMode) {
+            if (anchor == null) anchor = cur
+            cur = (cur + d).coerceIn(0, text.length)
+        } else {
+            val r = sel()
+            cur = if (r != null) (if (d < 0) r.first else r.last + 1) else (cur + d).coerceIn(0, text.length)
+            anchor = null
+        }
+    }
+
+    /** Offset in the text under a touch point (the cursor mark is not part of the text). */
+    fun offsetAt(pos: androidx.compose.ui.geometry.Offset): Int {
+        val l = layout ?: return cur
+        val o = l.getOffsetForPosition(pos)
+        val raw = if (sel() == null && o > cur) o - 1 else o
+        return raw.coerceIn(0, text.length)
+    }
+
+    fun wordAt(o: Int): IntRange? {
+        if (text.isEmpty()) return null
+        var i = o.coerceIn(0, text.length - 1)
+        if (text[i].isWhitespace() && i > 0 && !text[i - 1].isWhitespace()) i--
+        if (text[i].isWhitespace()) return null
+        var a = i
+        var b = i
+        while (a > 0 && !text[a - 1].isWhitespace()) a--
+        while (b < text.length - 1 && !text[b + 1].isWhitespace()) b++
+        return a..b
+    }
+
+    fun copy() {
+        if (text.isEmpty()) {
+            toast("Nothing to copy")
+            return
+        }
+        val r = sel()
+        val part = if (r != null) text.substring(r.first, r.last + 1) else text
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Shadow Explorer", part))
+        toast(if (r != null) "Copied selection" else "Copied all")
     }
 
     DialogFrame(onDismiss) {
@@ -304,6 +378,19 @@ private fun PromptBody(
             ProvideTextStyle(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)) {
                 title()
             }
+            val hl = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            val shown = remember(text, cur, anchor) {
+                val r = sel()
+                buildAnnotatedString {
+                    if (r != null) {
+                        append(text.substring(0, r.first))
+                        withStyle(SpanStyle(background = hl)) { append(text.substring(r.first, r.last + 1)) }
+                        append(text.substring(r.last + 1))
+                    } else {
+                        append(text.substring(0, cur) + "▏" + text.substring(cur))
+                    }
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -312,7 +399,46 @@ private fun PromptBody(
                     .padding(8.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text(text.substring(0, cur) + "▏" + text.substring(cur), fontSize = 15.sp)
+                Text(
+                    shown,
+                    fontSize = 15.sp,
+                    onTextLayout = { layout = it },
+                    modifier = Modifier
+                        .pointerInput(text) {
+                            detectTapGestures(
+                                onTap = { pos ->
+                                    cur = offsetAt(pos)
+                                    anchor = null
+                                    selMode = false
+                                },
+                                onDoubleTap = { pos ->
+                                    val w = wordAt(offsetAt(pos))
+                                    if (w != null) {
+                                        anchor = w.first
+                                        cur = w.last + 1
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(text) {
+                            // press and hold selects the word, keep dragging to stretch the selection
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { pos ->
+                                    val w = wordAt(offsetAt(pos))
+                                    if (w != null) {
+                                        anchor = w.first
+                                        cur = w.last + 1
+                                    } else {
+                                        anchor = offsetAt(pos)
+                                        cur = anchor ?: 0
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    cur = offsetAt(change.position)
+                                },
+                            )
+                        },
+                )
             }
             if (numeric) {
                 KeyRow("1234567890", false) { insert(it) }
@@ -338,9 +464,14 @@ private fun PromptBody(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (!numeric) Key(if (sym) "abc" else "?123", Modifier.weight(1.4f)) { sym = !sym }
-                Key("◀", Modifier.weight(1f)) { if (cur > 0) cur-- }
-                if (!numeric) Key("space", Modifier.weight(2.4f)) { insert(" ") }
-                Key("▶", Modifier.weight(1f)) { if (cur < text.length) cur++ }
+                Key("◀", Modifier.weight(1f)) { move(-1) }
+                Key("Sel", Modifier.weight(1.1f), accent = selMode) {
+                    selMode = !selMode
+                    if (selMode && anchor == null) anchor = cur
+                    if (!selMode && sel() == null) anchor = null
+                }
+                if (!numeric) Key("space", Modifier.weight(1.8f)) { insert(" ") }
+                Key("▶", Modifier.weight(1f)) { move(1) }
                 if (!numeric) {
                     Key(".", Modifier.weight(1f)) { insert(".") }
                 } else {
@@ -352,7 +483,14 @@ private fun PromptBody(
                 Key("Clear", Modifier.weight(1f)) {
                     text = ""
                     cur = 0
+                    anchor = null
+                    selMode = false
                 }
+                Key("All", Modifier.weight(0.8f)) {
+                    anchor = 0
+                    cur = text.length
+                }
+                Key("Copy", Modifier.weight(1f)) { copy() }
                 Key("Paste", Modifier.weight(1f)) {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val t = cm.primaryClip?.getItemAt(0)?.text?.toString()
