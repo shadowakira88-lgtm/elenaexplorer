@@ -127,6 +127,36 @@ class RemoteSource(private val peerId: String) : FileSource {
     /** Installed apps: {platform, apps:[{n,p,v,c,s}], canInstall}. */
     fun apps(): JSONObject = json(exec("GET", "apps"))
 
+    // ---- downloads running on the other device (torrents, links, videos it was asked to fetch) ----
+
+    fun dlList(): List<DlJob> {
+        val a = json(exec("GET", "dl-list")).optJSONArray("jobs") ?: return emptyList()
+        val out = ArrayList<DlJob>()
+        for (i in 0 until a.length()) {
+            try {
+                out += DlJob.fromJson(a.getJSONObject(i))
+            } catch (e: Exception) {
+            }
+        }
+        return out
+    }
+
+    fun dlPause(id: String) {
+        exec("POST", "dl-pause", listOf("id" to id)).close()
+    }
+
+    fun dlResume(id: String) {
+        exec("POST", "dl-resume", listOf("id" to id)).close()
+    }
+
+    fun dlCancel(id: String) {
+        exec("POST", "dl-cancel", listOf("id" to id)).close()
+    }
+
+    fun dlClear() {
+        exec("POST", "dl-clear").close()
+    }
+
     fun installStatus(pkg: String): JSONObject = json(exec("GET", "install-status", listOf("pkg" to pkg)))
 
     fun launch(pkg: String) {

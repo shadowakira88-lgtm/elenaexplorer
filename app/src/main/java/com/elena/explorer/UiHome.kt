@@ -165,6 +165,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
                             fontSize = 12.sp,
                             modifier = Modifier.padding(start = 36.dp),
                         )
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { Text("Downloads") }
+                        }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 Panes.b.switchTo(RemoteSource(p.id))
