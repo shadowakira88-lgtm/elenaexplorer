@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,6 +68,24 @@ private fun IconLabel(icon: Int, label: String, enabled: Boolean, row: Boolean =
             PhIcon(icon, tint = tint)
             Text(label)
         }
+    }
+}
+
+/** One button of a paired device: duotone icon above a one-line label, no background. */
+@Composable
+private fun RowScope.DevBtn(icon: Int, label: String, tint: Color, labelColor: Color, enabled: Boolean, onClick: () -> Unit) {
+    val sh = RoundedCornerShape(12.dp)
+    val a = if (enabled) 1f else 0.4f
+    Column(
+        Modifier
+            .weight(1f)
+            .kpNav(onClick, shape = sh)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PhIcon(icon, tint = tint.copy(alpha = tint.alpha * a))
+        Text(label, color = labelColor.copy(alpha = labelColor.alpha * a), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -189,35 +208,21 @@ fun HomeScreen(go: (Screen) -> Unit) {
                             TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_download_simple, "Downloads", addr != null, row = true) }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = {
+                            DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFF9CC7FF), true) {
                                 Panes.b.switchTo(RemoteSource(p.id))
                                 Panes.dual = true
                                 go(Screen.Explorer)
-                            }, Modifier.weight(1f)) { IconLabel(R.drawable.ph_folder_open, "Browse", true) }
-                            TextButton(onClick = { go(Screen.Gallery(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_images, "Gallery", addr != null) }
-                            TextButton(onClick = { go(Screen.Apps(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_squares_four, "Apps", addr != null) }
-                            // Share: ON (bright) = this device may open the files on this phone, OFF (dark) = it may not
-                            val sh = RoundedCornerShape(50)
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 4.dp)
-                                    .background(if (p.share) MaterialTheme.colorScheme.primary else Color(0xFF0B1220), sh)
-                                    .kpNav({ Prefs.setPeerShare(p.id, !p.share) }, shape = sh)
-                                    .clickable { Prefs.setPeerShare(p.id, !p.share) }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    PhIcon(R.drawable.ph_share_network, tint = if (p.share) Color(0xFF06223F) else PhBlue)
-                                    Text(
-                                        if (p.share) "Share ON" else "Share OFF",
-                                        color = if (p.share) Color(0xFF06223F) else Color(0xFF6B7A90),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                    )
-                                }
                             }
+                            DevBtn(R.drawable.ph_images, "Gallery", PhBlue, Color(0xFF9CC7FF), addr != null) { go(Screen.Gallery(p.id)) }
+                            DevBtn(R.drawable.ph_squares_four, "Apps", PhBlue, Color(0xFF9CC7FF), addr != null) { go(Screen.Apps(p.id)) }
+                            // Share: ON = the icon lights up green, OFF = the icon is dim (this device may / may not open the files on this phone)
+                            DevBtn(
+                                R.drawable.ph_share_network,
+                                if (p.share) "Share ON" else "Share OFF",
+                                if (p.share) PhGreen else PhBlue.copy(alpha = 0.35f),
+                                if (p.share) PhGreen else Color(0xFF6B7A90),
+                                true,
+                            ) { Prefs.setPeerShare(p.id, !p.share) }
                         }
                     }
                 }

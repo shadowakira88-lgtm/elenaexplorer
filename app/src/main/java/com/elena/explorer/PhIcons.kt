@@ -26,7 +26,7 @@ fun deviceIconRes(name: String): Int {
     val n = name.lowercase()
     fun has(vararg k: String) = k.any { n.contains(it) }
     return when {
-        has("nas", "synology", "server") -> R.drawable.ph_hard_drives
+        Regex("(^|[^a-z])nas([^a-z]|$)").containsMatchIn(n) || has("synology", "server") -> R.drawable.ph_hard_drives
         has(" tv", "tv ", "television", "bravia", "panasonic", "smarttv", "android box", "tvbox", "tv box", "skyworth") || n == "tv" -> R.drawable.ph_television
         has("windows", "desktop", "laptop", " pc", "pc ", "computer") || n == "pc" -> R.drawable.ph_desktop
         has("tablet", "tab ", " tab", "pad", "sm-t", "sm-x", "ipad") -> R.drawable.ph_device_tablet
