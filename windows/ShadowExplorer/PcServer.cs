@@ -431,6 +431,21 @@ public sealed class PcServer
                     PcRc.Text(Need(req, "t"));
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
+                case "/api/rc-move":
+                    RcAllowed();
+                    PcRc.Move(RcNum(req, "dx"), RcNum(req, "dy"));
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-click":
+                    RcAllowed();
+                    try { PcRc.Click(Need(req, "b")); } catch (InvalidOperationException) { throw new SrvEx("Unknown button", 400); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-dpad":
+                    RcAllowed();
+                    try { PcRc.Dpad(Need(req, "k")); } catch (InvalidOperationException) { throw new SrvEx("Unknown key", 400); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-stop":
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;

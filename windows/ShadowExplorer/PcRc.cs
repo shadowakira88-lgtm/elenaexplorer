@@ -150,6 +150,34 @@ internal static class PcRc
         foreach (var m in mods.Reverse()) keybd_event(m, 0, KEYUP, UIntPtr.Zero);
     }
 
+    /// <summary>Moves the pointer by a fraction of the screen (a phone used as a touchpad).</summary>
+    public static void Move(double dx, double dy)
+    {
+        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var p = Cursor.Position;
+        SetCursorPos(Math.Clamp(p.X + (int)(dx * b.Width), b.Left, b.Right - 1), Math.Clamp(p.Y + (int)(dy * b.Height), b.Top, b.Bottom - 1));
+    }
+
+    public static void Click(string btn)
+    {
+        if (btn == "r") { mouse_event(RIGHTDOWN, 0, 0, 0, UIntPtr.Zero); mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero); }
+        else if (btn == "l") { mouse_event(LEFTDOWN, 0, 0, 0, UIntPtr.Zero); mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero); }
+        else throw new InvalidOperationException("Unknown button");
+    }
+
+    public static void Dpad(string k)
+    {
+        switch (k)
+        {
+            case "up": Key(0x26); break;
+            case "down": Key(0x28); break;
+            case "left": Key(0x25); break;
+            case "right": Key(0x27); break;
+            case "ok": Key(0x0D); break;
+            default: throw new InvalidOperationException("Unknown key");
+        }
+    }
+
     public static void KeyName(string k)
     {
         const byte VK_BACK = 0x08, VK_RETURN = 0x0D, VK_MENU = 0x12, VK_LEFT = 0x25, VK_TAB = 0x09, VK_LWIN = 0x5B;
@@ -158,6 +186,7 @@ internal static class PcRc
             case "back": Key(VK_LEFT, VK_MENU); break; // Alt+Left: back in a browser or Explorer
             case "home": Key(VK_LWIN); break; // Start menu
             case "recents": Key(VK_TAB, VK_LWIN); break; // Win+Tab: all windows
+            case "forward": Key(0x27, VK_MENU); break; // Alt+Right
             case "backspace": Key(VK_BACK); break;
             case "enter": Key(VK_RETURN); break;
             default: throw new InvalidOperationException("Unknown key");

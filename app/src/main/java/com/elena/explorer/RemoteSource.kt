@@ -191,6 +191,18 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "rc-text", listOf("t" to t)).close()
     }
 
+    fun rcMove(dx: Float, dy: Float) {
+        exec("POST", "rc-move", listOf("dx" to "$dx", "dy" to "$dy")).close()
+    }
+
+    fun rcClick(b: String) {
+        exec("POST", "rc-click", listOf("b" to b)).close()
+    }
+
+    fun rcDpad(k: String) {
+        exec("POST", "rc-dpad", listOf("k" to k)).close()
+    }
+
     fun rcStop() {
         exec("POST", "rc-stop").close()
     }

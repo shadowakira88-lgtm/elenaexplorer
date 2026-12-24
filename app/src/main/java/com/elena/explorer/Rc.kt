@@ -108,10 +108,12 @@ object Rc {
 
     /** The viewer left. With auto-accept the capture stays in standby, so the next paired device gets in without a prompt. */
     fun viewerStop() {
+        RcAccessibility.inst?.hideCursor()
         if (Prefs.rcAuto && live.value) active.value = false else stop()
     }
 
     fun stop() {
+        RcAccessibility.inst?.hideCursor()
         try {
             App.instance.startService(Intent(App.instance, RcService::class.java).setAction("stop"))
         } catch (e: Exception) {
@@ -260,6 +262,7 @@ class RcAccessibility : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        hideCursor()
         inst = null
         Rc.inputOn.value = false
         return super.onUnbind(intent)
@@ -274,12 +277,141 @@ class RcAccessibility : AccessibilityService() {
 
     private fun go(p: Path, ms: Long) {
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms.coerceIn(1, 4000))).build()
-        dispatchGesture(g, null, null)
+        val ok = dispatchGesture(
+            g,
+            object : GestureResultCallback() {
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    AppLog.add("rc", "Touch gesture was cancelled by Android")
+                }
+            },
+            null,
+        )
+        if (!ok) {
+            AppLog.add("rc", "Android refused the touch gesture")
+            throw SourceException("Android refused the touch on that device (gestures are not allowed there).", 500)
+        }
     }
 
     fun tap(nx: Float, ny: Float, ms: Long) {
         val (x, y) = px(nx, ny)
-        go(Path().apply { moveTo(x, y) }, if (ms < 50) 50 else ms)
+        go(Path().apply { moveTo(x, y); lineTo(x + 1f, y + 1f) }, if (ms < 50) 50 else ms)
+    }
+
+    // ---- mouse pointer (a small arrow drawn above everything; Android has no real pointer we can move)
+    private var curX = 0.5f
+    private var curY = 0.5f
+    private var cursorView: android.view.View? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun dims(): Pair<Int, Int> {
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(dm)
+        return Pair(dm.widthPixels, dm.heightPixels)
+    }
+
+    private fun showCursor() {
+        main.post {
+            try {
+                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val (w, h) = dims()
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                )
+                lp.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                lp.x = (curX * (w - 1)).toInt()
+                lp.y = (curY * (h - 1)).toInt()
+                val v = cursorView
+                if (v == null) {
+                    val nv = object : android.view.View(this) {
+                        override fun onMeasure(a: Int, b: Int) = setMeasuredDimension(36, 54)
+                        override fun onDraw(c: android.graphics.Canvas) {
+                            val path = android.graphics.Path().apply {
+                                moveTo(0f, 0f); lineTo(0f, 46f); lineTo(11f, 36f); lineTo(19f, 54f); lineTo(26f, 50f); lineTo(18f, 33f); lineTo(33f, 33f); close()
+                            }
+                            c.drawPath(path, android.graphics.Paint().apply { color = android.graphics.Color.WHITE; style = android.graphics.Paint.Style.FILL })
+                            c.drawPath(path, android.graphics.Paint().apply { color = android.graphics.Color.BLACK; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f })
+                        }
+                    }
+                    cursorView = nv
+                    wm.addView(nv, lp)
+                } else {
+                    wm.updateViewLayout(v, lp)
+                }
+            } catch (e: Exception) {
+                AppLog.add("rc", "Cannot draw the mouse pointer", e)
+            }
+        }
+    }
+
+    fun hideCursor() {
+        main.post {
+            try {
+                cursorView?.let { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(it) }
+            } catch (e: Exception) {
+            }
+            cursorView = null
+        }
+    }
+
+    fun move(dx: Float, dy: Float) {
+        curX = (curX + dx).coerceIn(0f, 1f)
+        curY = (curY + dy).coerceIn(0f, 1f)
+        showCursor()
+    }
+
+    /** Left click = a tap where the pointer is. Right click = Back (what a right mouse button does on Android). */
+    fun click(b: String) {
+        when (b) {
+            "l" -> {
+                showCursor()
+                tap(curX, curY, 50)
+            }
+            "r" -> performGlobalAction(GLOBAL_ACTION_BACK)
+            else -> throw SourceException("Unknown button", 400)
+        }
+    }
+
+    /** TV-remote style: moves the focus with the arrows and presses the focused item with OK. */
+    fun dpad(k: String) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val a = when (k) { "up" -> 16; "down" -> 17; "left" -> 18; "right" -> 19; "ok" -> 20; else -> throw SourceException("Unknown key", 400) }
+            if (performGlobalAction(a)) return
+        }
+        val root = rootInActiveWindow ?: throw SourceException("Nothing on that screen can be navigated.", 409)
+        val cur = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        if (k == "ok") {
+            var n: AccessibilityNodeInfo? = cur ?: throw SourceException("Nothing is focused on that screen. Use the arrows first.", 409)
+            while (n != null) {
+                if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                n = n.parent
+            }
+            throw SourceException("The focused item cannot be pressed.", 409)
+        }
+        val dir = when (k) {
+            "up" -> android.view.View.FOCUS_UP
+            "down" -> android.view.View.FOCUS_DOWN
+            "left" -> android.view.View.FOCUS_LEFT
+            "right" -> android.view.View.FOCUS_RIGHT
+            else -> throw SourceException("Unknown key", 400)
+        }
+        if (cur == null) {
+            fun first(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                if (n.isFocusable && n.isVisibleToUser) return n
+                for (i in 0 until n.childCount) {
+                    val r = n.getChild(i)?.let { first(it) }
+                    if (r != null) return r
+                }
+                return null
+            }
+            first(root)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            return
+        }
+        val next = cur.focusSearch(dir)
+        if (next != null) next.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
     }
 
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
@@ -294,6 +426,7 @@ class RcAccessibility : AccessibilityService() {
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
             "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            "forward" -> throw SourceException("Android has no Forward button.", 409)
             "backspace" -> edit { it.dropLast(1) }
             else -> throw SourceException("Unknown key", 400)
         }

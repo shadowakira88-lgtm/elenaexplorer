@@ -340,6 +340,21 @@ class FileServer(private val port: Int) {
                     Rc.requireInput().text(need(req, "t"))
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/rc-move" -> {
+                    writable()
+                    Rc.requireInput().move(need(req, "dx").toFloat(), need(req, "dy").toFloat())
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-click" -> {
+                    writable()
+                    Rc.requireInput().click(need(req, "b"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-dpad" -> {
+                    writable()
+                    Rc.requireInput().dpad(need(req, "k"))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/rc-stop" -> {
                     Rc.viewerStop()
                     sendJson(out, 200, JSONObject().put("ok", true))

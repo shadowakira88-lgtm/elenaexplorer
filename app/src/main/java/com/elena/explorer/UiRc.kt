@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -128,40 +129,80 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { leave() }) { Text("<") }
-            Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = { send { src.rcStop() }; leave() }) { Text("Stop") }
-        }
+    var mode by remember { mutableStateOf(0) } // 0 touch screen, 1 mouse (touchpad), 2 TV remote
+    val modeNow by rememberUpdatedState(mode)
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    // size in px of the picture of the other screen inside the box
+    fun pic(): Pair<Float, Float> {
+        val b = boxNow
+        val r = ratioNow
+        val bw = b.width.toFloat().coerceAtLeast(1f)
+        val bh = b.height.toFloat().coerceAtLeast(1f)
+        return if (bw / bh > r) Pair(bh * r, bh) else Pair(bw, bw / r)
+    }
+
+    val screenBox: @Composable (Modifier) -> Unit = { mod ->
         Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            mod
                 .onSizeChanged { box = it }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val m = modeNow
                         var lastPos = down.position
                         var lastT = down.uptimeMillis
                         var moved = false
+                        var accX = 0f
+                        var accY = 0f
+                        var lastSendT = 0L
+                        fun flush() {
+                            if (accX == 0f && accY == 0f) return
+                            val (pw, ph) = pic()
+                            val dx = accX / pw * 1.6f
+                            val dy = accY / ph * 1.6f
+                            accX = 0f
+                            accY = 0f
+                            send { src.rcMove(dx, dy) }
+                        }
                         while (true) {
                             val ev = awaitPointerEvent()
                             val c = ev.changes.firstOrNull() ?: break
+                            accX += c.position.x - lastPos.x
+                            accY += c.position.y - lastPos.y
                             lastPos = c.position
                             lastT = c.uptimeMillis
                             if ((lastPos - down.position).getDistance() > 24f) moved = true
                             c.consume()
+                            if (m == 1 && moved && lastT - lastSendT >= 60) {
+                                lastSendT = lastT
+                                flush()
+                            }
                             if (!c.pressed) break
                         }
                         if (!hasFrame) return@awaitEachGesture
                         val dt = (lastT - down.uptimeMillis).coerceAtLeast(1)
-                        val (x1, y1) = norm(down.position)
-                        if (moved) {
-                            val (x2, y2) = norm(lastPos)
-                            send { src.rcSwipe(x1, y1, x2, y2, dt) }
-                        } else {
-                            send { src.rcTap(x1, y1, if (dt > 450) dt else 50) }
+                        when (m) {
+                            1 -> {
+                                if (moved) flush() else send { src.rcClick(if (dt > 500) "r" else "l") }
+                            }
+                            2 -> {
+                                if (moved) {
+                                    val ddx = lastPos.x - down.position.x
+                                    val ddy = lastPos.y - down.position.y
+                                    val k = if (kotlin.math.abs(ddx) > kotlin.math.abs(ddy)) (if (ddx > 0) "right" else "left") else (if (ddy > 0) "down" else "up")
+                                    send { src.rcDpad(k) }
+                                } else send { src.rcDpad("ok") }
+                            }
+                            else -> {
+                                val (x1, y1) = norm(down.position)
+                                if (moved) {
+                                    val (x2, y2) = norm(lastPos)
+                                    send { src.rcSwipe(x1, y1, x2, y2, dt) }
+                                } else {
+                                    send { src.rcTap(x1, y1, if (dt > 450) dt else 50) }
+                                }
+                            }
                         }
                     }
                 },
@@ -186,12 +227,35 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { leave() }) { Text("<") }
+            Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+            TextButton(onClick = { send { src.rcStop() }; leave() }) { Text("Stop") }
+        }
+        if (landscape) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                screenBox(Modifier.weight(1f).fillMaxHeight())
+                if (mode != 0) RcPanel(mode, true, send = { act -> send(act) }, src = src)
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                screenBox(Modifier.weight(1f).fillMaxWidth())
+                if (mode != 0) RcPanel(mode, false, send = { act -> send(act) }, src = src)
+            }
+        }
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             RcBtn(R.drawable.ph_caret_left) { send { src.rcKey("back") } }
             RcBtn(R.drawable.ph_house) { send { src.rcKey("home") } }
             RcBtn(R.drawable.ph_app_window) { send { src.rcKey("recents") } }
             RcBtn(R.drawable.ph_keyboard) { typing = true }
             RcBtn(R.drawable.ph_x_circle) { send { src.rcKey("backspace") } }
+            RcBtn(if (mode == 0) R.drawable.ph_hand_pointing else if (mode == 1) R.drawable.ph_mouse_simple else R.drawable.ph_game_controller) {
+                mode = (mode + 1) % 3
+                toast(if (mode == 0) "Touch screen mode" else if (mode == 1) "Mouse mode: drag to move the pointer, tap to click" else "TV remote mode: swipe or use the arrows, tap = OK")
+            }
         }
     }
 
@@ -216,4 +280,50 @@ private fun RcBtn(icon: Int, onClick: () -> Unit) {
         Modifier.size(52.dp).kpNav(onClick, shape = sh).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { PhIcon(icon, size = 28.dp) }
+}
+
+/** Buttons that sit outside the picture: at the right edge when the phone is sideways, under the picture when upright. 80% see-through. */
+@Composable
+private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> Unit, src: RemoteSource) {
+    @Composable
+    fun B(label: String?, icon: Int?, act: suspend () -> Unit) {
+        Box(
+            Modifier.padding(3.dp).size(44.dp)
+                .background(Color.White.copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .clickable { send(act) },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) PhIcon(icon, size = 24.dp, tint = Color.White)
+            if (label != null) Text(label, color = Color.White, fontSize = 14.sp)
+        }
+    }
+
+    @Composable
+    fun Gap() = Box(Modifier.padding(3.dp).size(44.dp))
+
+    val mod = Modifier.padding(6.dp)
+    if (mode == 1) {
+        val left = @Composable { B("L", null) { src.rcClick("l") } }
+        val right = @Composable { B("R", null) { src.rcClick("r") } }
+        val back = @Composable { B(null, R.drawable.ph_arrow_left) { src.rcKey("back") } }
+        val fwd = @Composable { B(null, R.drawable.ph_arrow_right) { src.rcKey("forward") } }
+        if (vertical) {
+            Column(mod, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Row { left(); right() }
+                Row { back(); fwd() }
+            }
+        } else {
+            Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { left(); right(); back(); fwd() }
+        }
+    } else {
+        Column(
+            if (vertical) mod else mod.fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row { B(null, R.drawable.ph_arrow_left) { src.rcKey("back") }; B(null, R.drawable.ph_caret_up) { src.rcDpad("up") }; B(null, R.drawable.ph_house) { src.rcKey("home") } }
+            Row { B(null, R.drawable.ph_caret_left) { src.rcDpad("left") }; B("OK", null) { src.rcDpad("ok") }; B(null, R.drawable.ph_caret_right) { src.rcDpad("right") } }
+            Row { Gap(); B(null, R.drawable.ph_caret_down) { src.rcDpad("down") }; Gap() }
+        }
+    }
 }
