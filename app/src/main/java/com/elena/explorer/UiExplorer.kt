@@ -254,6 +254,7 @@ sealed class Dlg {
     class Rename(val pane: PaneState, val e: FEntry) : Dlg()
     class NewFolder(val pane: PaneState) : Dlg()
     class Delete(val pane: PaneState, val list: List<FEntry>) : Dlg()
+    class SpecialRename(val pane: PaneState, val plans: List<SpecialRename.Plan>, val skipped: Int) : Dlg()
     class Conflict(
         val src: FileSource,
         val list: List<FEntry>,
@@ -343,7 +344,7 @@ fun iconFor(e: FEntry): Int {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
+fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val a = Panes.a
     val b = Panes.b
@@ -456,6 +457,18 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                 title = { Text("Shadow Explorer", fontSize = 18.sp) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("<") } },
                 actions = {
+                    // selected folders become albums in the Gallery; with nothing selected it just opens the Gallery
+                    TextButton(onClick = {
+                        val gp = if (active == 0) a else b
+                        val dirs = gp.entries.filter { it.path in gp.selected && it.dir }
+                        if (dirs.isEmpty()) {
+                            onGallery(gp.source.id)
+                        } else {
+                            dirs.forEach { Albums.add(gp.source.id, it.path, it.name) }
+                            gp.selected = emptySet()
+                            toast(if (dirs.size == 1) "Added to Gallery" else "${dirs.size} folders added to Gallery")
+                        }
+                    }) { PhIcon(R.drawable.ph_images, size = 24.dp) }
                     TextButton(onClick = { dual = !dual }) { Text(if (dual) "1 pane" else "2 panes") }
                     Box {
                         TextButton(onClick = { sortMenu = true }) { Text("Sort") }
@@ -501,6 +514,36 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
 
     when (val d = dlg) {
         null -> {}
+        is Dlg.SpecialRename -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            title = { Text("Special rename") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${d.plans.size} file(s) will be named after their folder, keeping the season/episode and the format.", fontSize = 13.sp)
+                    d.plans.take(3).forEach { Text(it.oldName + "\n-> " + it.newName, fontSize = 12.sp) }
+                    if (d.skipped > 0) Text("${d.skipped} other file(s) are left as they are (no season/episode, or the new name is already taken).", fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    dlg = null
+                    val ps = d.pane.source
+                    appScope.launch {
+                        var ok = 0
+                        var bad = 0
+                        withContext(Dispatchers.IO) {
+                            d.plans.forEach {
+                                try { ps.rename(it.from, it.to); ok++ } catch (ex: Exception) { bad++ }
+                            }
+                        }
+                        toast(if (bad == 0) "Renamed $ok file(s)" else "Renamed $ok, $bad failed")
+                        d.pane.selected = emptySet()
+                        d.pane.refresh()
+                    }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+        )
         is Dlg.Rename -> TextPrompt(
             title = { Text("Rename") },
             initial = d.e.name,
@@ -962,6 +1005,21 @@ fun PaneView(
                         }
                     }
                 }) { Text("Hide") }
+                if (sel.any { it.dir }) TextButton(onClick = {
+                    val folders = sel.filter { it.dir }
+                    val ps = p.source
+                    appScope.launch {
+                        try {
+                            val (plans, skipped) = withContext(Dispatchers.IO) { SpecialRename.plan(ps, folders) }
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (plans.isEmpty()) toast("Nothing to rename: no file with a season/episode (like S01E02) was found")
+                                else onDlg(Dlg.SpecialRename(p, plans, skipped))
+                            }
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not look in the folder")
+                        }
+                    }
+                }) { Text("Special rename") }
                 TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }
                 TextButton(onClick = { p.selected = emptySet() }) { Text("Clear") }

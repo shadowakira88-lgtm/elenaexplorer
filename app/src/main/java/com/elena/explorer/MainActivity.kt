@@ -459,7 +459,7 @@ fun Root() {
                 ) {
                     when (screen) {
                         is Screen.Home -> HomeScreen(go = { screen = it })
-                        is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings })
+                        is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings }, onGallery = { id -> screen = Screen.Gallery(id) })
                         is Screen.Settings -> SettingsScreen(onBack = goHome)
                         is Screen.MyCode -> MyCodeScreen(onBack = goHome)
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
