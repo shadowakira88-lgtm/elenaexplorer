@@ -434,6 +434,9 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> 
                 uri = Uri.parse(u)
                 val ok = OkHttpDataSource.Factory(src.httpClient()).setDefaultRequestProperties(mapOf("X-Token" to src.tokenValue()))
                 factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, ok))
+            } else if (e.path.startsWith("http://") || e.path.startsWith("https://")) {
+                uri = Uri.parse(e.path)
+                factory = DefaultMediaSourceFactory(ctx)
             } else {
                 uri = Uri.fromFile(File(e.path))
                 factory = DefaultMediaSourceFactory(ctx)
@@ -444,7 +447,7 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> 
                 .build()
             val p = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(factory).setLoadControl(lc).build()
             made = p
-            p.setMediaItem(MediaItem.fromUri(uri))
+            p.setMediaItem(MediaItem.fromUri(uri), Cast.takeStart(e.path))
             p.prepare()
             p.playWhenReady = true
             value = p

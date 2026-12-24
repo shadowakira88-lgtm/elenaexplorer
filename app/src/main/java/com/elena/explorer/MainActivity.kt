@@ -459,6 +459,7 @@ fun Root() {
                     }
                 }
                 ExternalView.path?.let { p -> ExternalViewer(p) }
+                Cast.req?.let { r -> CastViewer(r) }
                 OverlayLayers()
                 ToastLayer()
                 OverlayKeySync()

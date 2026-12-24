@@ -394,6 +394,20 @@ class FileServer(private val port: Int) {
                     LocalSource.delete(need(req, "path"), req.q["recursive"] == "1")
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/cast" -> {
+                    if (req.method != "PUT") throw SourceException("Use PUT", 405)
+                    val len = req.h["content-length"]?.toLongOrNull() ?: throw SourceException("Length required", 411)
+                    if (len < 0 || len > 65536) throw SourceException("Request too big", 400)
+                    val j = try { JSONObject(String(BoundedInput(inp, len).readBytes(), Charsets.UTF_8)) } catch (e: org.json.JSONException) { throw SourceException("Bad request", 400) }
+                    val from = j.optString("from")
+                    val path = j.optString("path")
+                    if (path.isBlank()) throw SourceException("Nothing to play", 400)
+                    val isUrl = path.startsWith("http://") || path.startsWith("https://")
+                    if (!isUrl && from.isEmpty() && !java.io.File(path).isFile) throw SourceException("The file is not on this device", 404)
+                    if (!isUrl && from.isNotEmpty() && Prefs.peers.value.none { it.id == from }) throw SourceException("This device is not paired with the sender's device", 404)
+                    Cast.play(App.instance, Cast.Req(if (isUrl) "" else from, path, j.optString("name"), j.optLong("pos", 0L).coerceAtLeast(0L)))
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/hide" -> {
                     LocalSource.setHidden(need(req, "path"), req.q["on"] != "0")
                     sendJson(out, 200, JSONObject().put("ok", true))

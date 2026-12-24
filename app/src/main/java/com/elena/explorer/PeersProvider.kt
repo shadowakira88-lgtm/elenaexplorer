@@ -23,8 +23,8 @@ class PeersProvider : ContentProvider() {
             throw SecurityException("Not allowed")
         }
         val raw = c.getSharedPreferences("elena_explorer", Context.MODE_PRIVATE).getString("peers", "[]") ?: "[]"
-        val cur = MatrixCursor(arrayOf("json"))
-        cur.addRow(arrayOf<Any>(raw))
+        val cur = MatrixCursor(arrayOf("json", "self"))
+        cur.addRow(arrayOf<Any>(raw, Prefs.deviceId))
         return cur
     }
 
