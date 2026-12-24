@@ -93,6 +93,10 @@ object Rc {
         pending.value = from
         try {
             val ctx = App.instance
+            if (Prefs.rcAuto && android.provider.Settings.canDrawOverlays(ctx)) {
+                // allowed to open over other apps: ask Android for the screen straight away (no tap needed once PROJECT_MEDIA is allowed)
+                ctx.startActivity(Intent(ctx, MainActivity::class.java).putExtra("rc_ask", true).putExtra("rc_auto", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("rc", "Remote control requests", NotificationManager.IMPORTANCE_HIGH))
             val pi = PendingIntent.getActivity(

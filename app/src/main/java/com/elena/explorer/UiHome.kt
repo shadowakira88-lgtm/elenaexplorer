@@ -302,6 +302,19 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
             if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
         }
+        var keepOn by remember { mutableStateOf(Prefs.keepAlive) }
+        SectionCard("Keep running") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Always keep Shadow Explorer running", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "A helper checks every 5 seconds and starts Shadow Explorer again if it has stopped. For the best result run the adb lines from Elena once on this device.",
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(checked = keepOn, onCheckedChange = { keepOn = it; Prefs.keepAlive = it; KeepAlive.sync(ctx) })
+            }
+        }
         if (rcHelp) {
             val adb = "adb shell pm grant com.elena.explorer android.permission.WRITE_SECURE_SETTINGS"
             AlertDialog(

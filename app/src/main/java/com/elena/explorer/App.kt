@@ -14,6 +14,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (!KeepAlive.isMainProcess(this)) return // the watchdog process needs none of the app
         Prefs.init(this)
         Nsd.init(this)
         KeyMap.load()
@@ -26,6 +27,8 @@ class App : Application() {
             prev?.uncaughtException(t, e)
         }
         AppLog.add("app", "App started")
+        KeepAlive.sync(this)
+        KeepAlive.startMainLoop(this)
         Sync.start()
         // why did the previous run end? (Android keeps the reason: native crash, out of memory, killed, ...)
         Thread {

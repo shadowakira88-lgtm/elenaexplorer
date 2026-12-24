@@ -135,9 +135,15 @@ class MainActivity : ComponentActivity() {
             val i = Intent(this, RcService::class.java).putExtra("code", r.resultCode).putExtra("data", d)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
         }
+        if (rcAutoLaunch) {
+            rcAutoLaunch = false
+            moveTaskToBack(true) // it was opened only to start the screen share
+        }
     }
 
     /** Android's own "Start now" dialog: the owner decides to share the screen. */
+    private var rcAutoLaunch = false
+
     fun askRc() {
         try {
             rcLauncher.launch(getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
@@ -149,7 +155,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         inst = this
-        if (intent?.getBooleanExtra("rc_ask", false) == true) window.decorView.post { askRc() }
+        if (intent?.getBooleanExtra("rc_ask", false) == true) {
+            rcAutoLaunch = intent.getBooleanExtra("rc_auto", false)
+            window.decorView.post { askRc() }
+        }
         if (Build.VERSION.SDK_INT < 30 || BuildConfig.LEGACY) {
             requestPermissions(
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1,
@@ -169,7 +178,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("rc_ask", false)) askRc()
+        if (intent.getBooleanExtra("rc_ask", false)) {
+            rcAutoLaunch = intent.getBooleanExtra("rc_auto", false)
+            askRc()
+        }
         Incoming.handle(intent)
         ExternalView.handle(intent)
     }

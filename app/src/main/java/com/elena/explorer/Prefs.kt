@@ -246,6 +246,13 @@ object Prefs {
             sp.edit().putBoolean("rc_auto", v).apply()
         }
 
+    /** Restart Shadow Explorer within 5 seconds if it stops (on by default for the TV / box build). */
+    var keepAlive: Boolean
+        get() = sp.getBoolean("keep_alive", BuildConfig.LEGACY)
+        set(v) {
+            sp.edit().putBoolean("keep_alive", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {
