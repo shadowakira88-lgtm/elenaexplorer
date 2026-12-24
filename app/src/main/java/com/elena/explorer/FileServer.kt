@@ -341,7 +341,7 @@ class FileServer(private val port: Int) {
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
                 "/api/rc-stop" -> {
-                    Rc.stop()
+                    Rc.viewerStop()
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
                 "/api/get" -> sendFile(req, out)

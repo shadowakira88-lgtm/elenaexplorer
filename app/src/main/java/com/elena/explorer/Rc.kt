@@ -36,6 +36,9 @@ object Rc {
     /** True while the screen is being shared (the owner tapped Allow and Android's own "Start now" dialog). */
     val active = MutableStateFlow(false)
 
+    /** The screen capture is running (it may be waiting in standby for the next viewer when auto-accept is on). */
+    val live = MutableStateFlow(false)
+
     /** Name of the paired device that is asking to see this screen, until the owner answers. */
     val pending = MutableStateFlow<String?>(null)
 
@@ -80,6 +83,13 @@ object Rc {
     /** A paired device asked: show a prompt and a notification so the owner can allow it. */
     fun request(from: String) {
         if (active.value) return
+        if (Prefs.rcAuto && live.value) {
+            // already allowed once: let this paired device straight in
+            pending.value = null
+            frame = null
+            active.value = true
+            return
+        }
         pending.value = from
         try {
             val ctx = App.instance
@@ -96,12 +106,18 @@ object Rc {
         }
     }
 
+    /** The viewer left. With auto-accept the capture stays in standby, so the next paired device gets in without a prompt. */
+    fun viewerStop() {
+        if (Prefs.rcAuto && live.value) active.value = false else stop()
+    }
+
     fun stop() {
         try {
             App.instance.startService(Intent(App.instance, RcService::class.java).setAction("stop"))
         } catch (e: Exception) {
         }
         active.value = false
+        live.value = false
     }
 
     /** Switches the touch-control service on by itself when the app was given WRITE_SECURE_SETTINGS (one adb command, see the help dialog). */
@@ -179,6 +195,7 @@ class RcService : Service() {
             r.setOnImageAvailableListener({ rd ->
                 val img = try { rd.acquireLatestImage() } catch (e: Exception) { null } ?: return@setOnImageAvailableListener
                 try {
+                    if (!Rc.active.value) return@setOnImageAvailableListener
                     val now = System.currentTimeMillis()
                     if (now - last < 90) return@setOnImageAvailableListener
                     last = now
@@ -195,6 +212,7 @@ class RcService : Service() {
                 }
             }, h)
             vd = proj.createVirtualDisplay("shadow-rc", cw, ch, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, h)
+            Rc.live.value = true
             Rc.active.value = true
             Rc.pending.value = null
         } catch (e: Exception) {
@@ -207,6 +225,7 @@ class RcService : Service() {
 
     private fun shutdown() {
         Rc.active.value = false
+        Rc.live.value = false
         try { vd?.release() } catch (e: Exception) { }
         try { reader?.close() } catch (e: Exception) { }
         try { mp?.stop() } catch (e: Exception) { }

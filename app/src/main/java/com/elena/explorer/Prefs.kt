@@ -239,6 +239,13 @@ object Prefs {
             sp.edit().putBoolean("hide_std", v).apply()
         }
 
+    /** Paired devices may open remote control without the owner tapping Allow each time (needs one Allow after the app starts). */
+    var rcAuto: Boolean
+        get() = sp.getBoolean("rc_auto", false)
+        set(v) {
+            sp.edit().putBoolean("rc_auto", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {

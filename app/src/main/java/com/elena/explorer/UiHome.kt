@@ -268,6 +268,8 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val rcActive by Rc.active.collectAsState()
         val rcInput by Rc.inputOn.collectAsState()
         val rcAsk by Rc.pending.collectAsState()
+        val rcLive by Rc.live.collectAsState()
+        var rcAuto by remember { mutableStateOf(Prefs.rcAuto) }
         var rcHelp by remember { mutableStateOf(false) }
         SectionCard("Remote control of this device") {
             Text(
@@ -275,10 +277,10 @@ fun HomeScreen(go: (Screen) -> Unit) {
                     ". You must allow it each time (Android asks you), and the paired device needs Share ON for it here.",
                 fontSize = 13.sp,
             )
-            Text(if (rcActive) "Screen is being shared right now" else "Not shared", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(if (rcActive) "Screen is being shared right now" else if (rcLive) "Ready: waiting in standby for a paired device" else "Not shared", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(if (rcInput) "Touch control: ON" else "Touch control: OFF (view only)", fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rcActive) OutlinedButton(onClick = { Rc.stop() }) { Text("Stop sharing") }
+                if (rcLive || rcActive) OutlinedButton(onClick = { Rc.stop() }) { Text("Stop sharing") }
                 else Button(onClick = { MainActivity.inst?.askRc() }) { Text("Allow now") }
                 if (!rcInput) OutlinedButton(onClick = {
                     if (Rc.enableInputByItself(ctx)) {
@@ -287,6 +289,16 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         rcHelp = true
                     }
                 }) { Text("Turn on touch control") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-accept from paired devices", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Paired devices with Share ON open remote control without asking. Android still needs one Allow after this app starts; after that it stays ready until you press Stop sharing.",
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(checked = rcAuto, onCheckedChange = { rcAuto = it; Prefs.rcAuto = it })
             }
             if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
         }
