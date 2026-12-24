@@ -3,6 +3,9 @@ package com.elena.explorer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,14 +44,27 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SectionCard(title: String, content: @Composable () -> Unit) {
+fun SectionCard(title: String, collapsible: Boolean = false, content: @Composable () -> Unit) {
+    // a collapsible card starts closed; tapping the title (with its small arrow on the right) opens or closes it
+    var open by rememberSaveable(title) { mutableStateOf(!collapsible) }
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
-            content()
+            if (collapsible) {
+                val sh = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+                Row(
+                    Modifier.fillMaxWidth().kpNav({ open = !open }, shape = sh).clickable { open = !open },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                    PhIcon(R.drawable.ph_caret_down, Modifier.rotate(if (open) 180f else 0f), size = 22.dp)
+                }
+            } else {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+            }
+            if (open) content()
         }
     }
 }
@@ -245,14 +261,26 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val dls by RemoteDl.jobs.collectAsState()
         if (dls.isNotEmpty()) RemoteDownloadsCard(dls)
 
-        Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.fillMaxWidth()) { Text("Open file explorer") }
-        OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.fillMaxWidth()) { Text("Gallery") }
-        OutlinedButton(onClick = { go(Screen.Sync) }, Modifier.fillMaxWidth()) { Text("Folder sync backup") }
-        OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.fillMaxWidth()) { Text("Settings") }
-        val logCtx = androidx.compose.ui.platform.LocalContext.current
+        // four logo buttons in a 2 x 2 grid
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.weight(1f).height(72.dp)) {
+                PhIcon(R.drawable.ph_folder_open, size = 36.dp, tint = MaterialTheme.colorScheme.onPrimary)
+            }
+            OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.weight(1f).height(72.dp)) {
+                PhIcon(R.drawable.ph_images, size = 36.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { go(Screen.Sync) }, Modifier.weight(1f).height(72.dp)) {
+                PhIcon(R.drawable.ph_arrows_clockwise, size = 36.dp)
+            }
+            OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.weight(1f).height(72.dp)) {
+                PhIcon(R.drawable.ph_gear, size = 36.dp)
+            }
+        }
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }
 
-        SectionCard("VR mode") {
+        SectionCard("VR mode", collapsible = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (vr.on) "VR mode is ON" else "VR mode is OFF", fontWeight = FontWeight.Bold)
@@ -271,7 +299,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val rcLive by Rc.live.collectAsState()
         var rcAuto by remember { mutableStateOf(Prefs.rcAuto) }
         var rcHelp by remember { mutableStateOf(false) }
-        SectionCard("Remote control of this device") {
+        SectionCard("Remote control of this device", collapsible = true) {
             Text(
                 "Lets your paired devices see this screen" + (if (rcInput) " and tap, swipe and type on it" else "") +
                     ". You must allow it each time (Android asks you), and the paired device needs Share ON for it here.",
@@ -303,7 +331,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
         }
         var keepOn by remember { mutableStateOf(Prefs.keepAlive) }
-        SectionCard("Keep running") {
+        SectionCard("Keep running", collapsible = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Always keep Shadow Explorer running", fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -368,7 +396,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             )
         }
 
-        SectionCard("Keypad") {
+        SectionCard("Keypad", collapsible = true) {
             Text(
                 "Teach the app your keypad: press the keys you want for Up, Down, Left, Right, OK, Back and Menu. " +
                     "After that the whole app (Home, Settings, dialogs, keyboard, explorer) works with those keys.",
@@ -385,7 +413,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
         }
 
-        SectionCard("Share this phone") {
+        SectionCard("Share this phone", collapsible = true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(Prefs.deviceName, fontWeight = FontWeight.Bold)
