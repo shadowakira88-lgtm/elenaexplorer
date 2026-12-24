@@ -304,16 +304,17 @@ private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> 
     val mod = Modifier.padding(6.dp)
     if (mode == 1) {
         val left = @Composable { B("L", null) { src.rcClick("l") } }
-        val right = @Composable { B("R", null) { src.rcClick("r") } }
+        val right = @Composable { B("Menu", null) { src.rcClick("r") } }
         val back = @Composable { B(null, R.drawable.ph_arrow_left) { src.rcKey("back") } }
         val fwd = @Composable { B(null, R.drawable.ph_arrow_right) { src.rcKey("forward") } }
         if (vertical) {
             Column(mod, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Row { left(); right() }
                 Row { back(); fwd() }
+                ScrollPad(src, send)
             }
         } else {
-            Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { left(); right(); back(); fwd() }
+            Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { left(); right(); back(); fwd(); ScrollPad(src, send) }
         }
     } else {
         Column(
@@ -326,4 +327,39 @@ private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> 
             Row { Gap(); B(null, R.drawable.ph_caret_down) { src.rcDpad("down") }; Gap() }
         }
     }
+}
+
+/** A box to slide a finger in: up/down/left/right turn the mouse wheel that way. */
+@Composable
+private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
+    Box(
+        Modifier.padding(3.dp).size(88.dp)
+            .background(Color.White.copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .pointerInput(Unit) {
+                val step = 40.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var last = down.position
+                    var ax = 0f
+                    var ay = 0f
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull() ?: break
+                        ax += c.position.x - last.x
+                        ay += c.position.y - last.y
+                        last = c.position
+                        c.consume()
+                        // one wheel notch for every step of finger movement along the stronger direction
+                        val horizontal = kotlin.math.abs(ax) > kotlin.math.abs(ay)
+                        val n = ((if (horizontal) ax else ay) / step).toInt()
+                        if (n != 0) {
+                            if (horizontal) { ax -= n * step; ay = 0f; send { src.rcScroll(n, 0) } }
+                            else { ay -= n * step; ax = 0f; send { src.rcScroll(0, n) } }
+                        }
+                        if (!c.pressed) break
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { Text("scroll", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp) }
 }

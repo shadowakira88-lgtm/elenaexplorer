@@ -124,6 +124,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile
         var inst: MainActivity? = null
+
+        @Volatile
+        var foreground = false
     }
 
     private val rcLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
@@ -379,7 +382,22 @@ class MainActivity : ComponentActivity() {
         Nsd.stopDiscovery()
     }
 
+    override fun onPause() {
+        foreground = false
+        super.onPause()
+    }
+
+    /** A key press made from outside (remote control), handled exactly like a real key. */
+    fun injectKey(code: Int) {
+        runOnUiThread {
+            val t = android.os.SystemClock.uptimeMillis()
+            dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+            dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+        }
+    }
+
     override fun onResume() {
+        foreground = true
         super.onResume()
         if (hasExternalKeys()) KeyBus.used.value = true
         UiBus.resume.value = UiBus.resume.value + 1

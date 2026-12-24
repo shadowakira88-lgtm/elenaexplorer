@@ -292,9 +292,83 @@ class RcAccessibility : AccessibilityService() {
         }
     }
 
+    // ---- acting on the items of the screen directly: works even where the box ignores injected touches
+    private fun nodeAt(n: AccessibilityNodeInfo, x: Int, y: Int): AccessibilityNodeInfo? {
+        val r = android.graphics.Rect()
+        n.getBoundsInScreen(r)
+        if (!r.contains(x, y)) return null
+        for (i in n.childCount - 1 downTo 0) {
+            val c = n.getChild(i) ?: continue
+            if (!c.isVisibleToUser) continue
+            val f = nodeAt(c, x, y)
+            if (f != null) return f
+        }
+        return n
+    }
+
+    private fun nodeAction(nx: Float, ny: Float, long: Boolean): Boolean {
+        return try {
+            val root = rootInActiveWindow ?: return false
+            val (x, y) = px(nx, ny)
+            var n = nodeAt(root, x.toInt(), y.toInt())
+            while (n != null) {
+                if (if (long) n.isLongClickable else n.isClickable) {
+                    if (n.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)) return true
+                }
+                n = n.parent
+            }
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** dx/dy are directions: -1 = scroll up/left (show what is above/left), +1 = down/right. */
+    private fun nodeScroll(nx: Float, ny: Float, dx: Int, dy: Int): Boolean {
+        return try {
+            val root = rootInActiveWindow ?: return false
+            val (x, y) = px(nx, ny)
+            var n = nodeAt(root, x.toInt(), y.toInt())
+            val acts = AccessibilityNodeInfo.AccessibilityAction::class.java
+            val want = if (dy != 0) (if (dy < 0) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+            else (if (dx < 0) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
+            val generic = if (dy < 0 || (dy == 0 && dx < 0)) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            while (n != null) {
+                if (n.isScrollable) {
+                    if (n.performAction(want.id)) return true
+                    if (n.performAction(generic)) return true
+                }
+                n = n.parent
+            }
+            acts.hashCode() // keep the reference used
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun tap(nx: Float, ny: Float, ms: Long) {
+        val long = ms >= 450
+        if (nodeAction(nx, ny, long)) {
+            AppLog.add("rc", if (long) "long press done on the item" else "tap done on the item")
+            return
+        }
         val (x, y) = px(nx, ny)
+        AppLog.add("rc", "no item to press there, sending a touch gesture")
         go(Path().apply { moveTo(x, y); lineTo(x + 1f, y + 1f) }, if (ms < 50) 50 else ms)
+    }
+
+    /** One wheel notch of the mouse (dx, dy are notches; negative = up / left). */
+    fun scroll(dx: Int, dy: Int) {
+        val steps = if (dy != 0) kotlin.math.abs(dy) else kotlin.math.abs(dx)
+        val sy = if (dy < 0) -1 else if (dy > 0) 1 else 0
+        val sx = if (dx < 0) -1 else if (dx > 0) 1 else 0
+        for (i in 0 until steps.coerceAtMost(5)) {
+            if (!nodeScroll(curX, curY, sx, sy)) {
+                // content moves the opposite way to the finger
+                swipe(curX, curY, (curX - sx * 0.25f).coerceIn(0f, 1f), (curY - sy * 0.25f).coerceIn(0f, 1f), 200)
+            }
+        }
     }
 
     // ---- mouse pointer (a small arrow drawn above everything; Android has no real pointer we can move)
@@ -363,20 +437,29 @@ class RcAccessibility : AccessibilityService() {
         showCursor()
     }
 
-    /** Left click = a tap where the pointer is. Right click = Back (what a right mouse button does on Android). */
+    /** Left click = a tap where the pointer is. Right click = press and hold there (opens the item's menu). */
     fun click(b: String) {
         when (b) {
             "l" -> {
                 showCursor()
                 tap(curX, curY, 50)
             }
-            "r" -> performGlobalAction(GLOBAL_ACTION_BACK)
+            "r" -> {
+                showCursor()
+                tap(curX, curY, 700) // press and hold = the item's menu
+            }
             else -> throw SourceException("Unknown button", 400)
         }
     }
 
     /** TV-remote style: moves the focus with the arrows and presses the focused item with OK. */
     fun dpad(k: String) {
+        // Shadow Explorer itself is driven by its own keypad handling, so give it real key presses
+        if (MainActivity.foreground) {
+            val code = when (k) { "up" -> 19; "down" -> 20; "left" -> 21; "right" -> 22; "ok" -> 23; else -> throw SourceException("Unknown key", 400) }
+            MainActivity.inst?.injectKey(code)
+            return
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             val a = when (k) { "up" -> 16; "down" -> 17; "left" -> 18; "right" -> 19; "ok" -> 20; else -> throw SourceException("Unknown key", 400) }
             if (performGlobalAction(a)) return
@@ -415,6 +498,15 @@ class RcAccessibility : AccessibilityService() {
     }
 
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+        if (ms < 700) {
+            // a quick swipe on a list: scroll the list itself when it offers that
+            val ddx = x2 - x1
+            val ddy = y2 - y1
+            val vertical = kotlin.math.abs(ddy) >= kotlin.math.abs(ddx)
+            if (kotlin.math.abs(ddx) + kotlin.math.abs(ddy) > 0.05f &&
+                nodeScroll(x1, y1, if (vertical) 0 else (if (ddx > 0) -1 else 1), if (vertical) (if (ddy > 0) -1 else 1) else 0)
+            ) return
+        }
         val (ax, ay) = px(x1, y1)
         val (bx, by) = px(x2, y2)
         go(Path().apply { moveTo(ax, ay); lineTo(bx, by) }, maxOf(ms, 80))

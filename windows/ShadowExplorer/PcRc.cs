@@ -158,6 +158,13 @@ internal static class PcRc
         SetCursorPos(Math.Clamp(p.X + (int)(dx * b.Width), b.Left, b.Right - 1), Math.Clamp(p.Y + (int)(dy * b.Height), b.Top, b.Bottom - 1));
     }
 
+    /// <summary>Mouse wheel: dy &lt; 0 = up, dx &gt; 0 = right (notches).</summary>
+    public static void Scroll(int dx, int dy)
+    {
+        if (dy != 0) mouse_event(WHEEL, 0, 0, -dy * 360, UIntPtr.Zero);
+        if (dx != 0) mouse_event(0x1000, 0, 0, dx * 360, UIntPtr.Zero);
+    }
+
     public static void Click(string btn)
     {
         if (btn == "r") { mouse_event(RIGHTDOWN, 0, 0, 0, UIntPtr.Zero); mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero); }

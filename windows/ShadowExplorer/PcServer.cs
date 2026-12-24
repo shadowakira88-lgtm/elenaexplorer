@@ -436,6 +436,11 @@ public sealed class PcServer
                     PcRc.Move(RcNum(req, "dx"), RcNum(req, "dy"));
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
+                case "/api/rc-scroll":
+                    RcAllowed();
+                    PcRc.Scroll((int)RcNum(req, "dx"), (int)RcNum(req, "dy"));
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-click":
                     RcAllowed();
                     try { PcRc.Click(Need(req, "b")); } catch (InvalidOperationException) { throw new SrvEx("Unknown button", 400); }
