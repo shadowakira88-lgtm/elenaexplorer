@@ -278,6 +278,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 PhIcon(R.drawable.ph_gear, size = 36.dp)
             }
         }
+        val logCtx = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }
 
         SectionCard("VR mode", collapsible = true) {
