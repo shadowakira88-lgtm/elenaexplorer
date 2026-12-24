@@ -104,6 +104,22 @@ object Rc {
         active.value = false
     }
 
+    /** Switches the touch-control service on by itself when the app was given WRITE_SECURE_SETTINGS (one adb command, see the help dialog). */
+    fun enableInputByItself(ctx: android.content.Context): Boolean {
+        return try {
+            val cn = android.content.ComponentName(ctx, RcAccessibility::class.java).flattenToString()
+            val cr = ctx.contentResolver
+            val cur = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+            if (!cur.split(':').contains(cn)) {
+                android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, if (cur.isEmpty()) cn else "$cur:$cn")
+            }
+            android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun requireInput(): RcAccessibility = RcAccessibility.inst
         ?: throw SourceException("Touch control is OFF on that device. Open Shadow Explorer there and switch on Touch control (Accessibility).", 409)
 }

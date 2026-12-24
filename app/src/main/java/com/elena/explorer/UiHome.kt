@@ -268,6 +268,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val rcActive by Rc.active.collectAsState()
         val rcInput by Rc.inputOn.collectAsState()
         val rcAsk by Rc.pending.collectAsState()
+        var rcHelp by remember { mutableStateOf(false) }
         SectionCard("Remote control of this device") {
             Text(
                 "Lets your paired devices see this screen" + (if (rcInput) " and tap, swipe and type on it" else "") +
@@ -280,14 +281,57 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 if (rcActive) OutlinedButton(onClick = { Rc.stop() }) { Text("Stop sharing") }
                 else Button(onClick = { MainActivity.inst?.askRc() }) { Text("Allow now") }
                 if (!rcInput) OutlinedButton(onClick = {
-                    try {
-                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) {
-                        toast("Cannot open Accessibility settings")
+                    if (Rc.enableInputByItself(ctx)) {
+                        toast("Touch control switched on")
+                    } else {
+                        rcHelp = true
                     }
                 }) { Text("Turn on touch control") }
             }
             if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
+        }
+        if (rcHelp) {
+            val adb = "adb shell pm grant com.elena.explorer android.permission.WRITE_SECURE_SETTINGS"
+            AlertDialog(
+                onDismissRequest = { rcHelp = false },
+                title = { Text("Turn on touch control") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("1. Open Accessibility settings (button below). On a TV box it is often under Settings > Device Preferences > Accessibility, or Settings > System > Accessibility.", fontSize = 13.sp)
+                        Text("2. Choose Shadow Explorer and switch it on.", fontSize = 13.sp)
+                        Text("3. If it is greyed out (Android 12+): open App info for Shadow Explorer, tap the 3 dots, then 'Allow restricted settings', and try again.", fontSize = 13.sp)
+                        Text("No Accessibility menu on this box? On a PC with adb, run this once, then press 'Turn on touch control' again:", fontSize = 13.sp)
+                        Text(adb, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val tries = listOf(
+                            android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                            android.content.Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.accessibility.AccessibilityActivity"),
+                            android.content.Intent().setClassName("com.android.settings", "com.android.settings.accessibility.AccessibilitySettings"),
+                            android.content.Intent("android.settings.ACCESSIBILITY_SETTINGS_FOR_SUW"),
+                            android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+                        )
+                        var ok = false
+                        for (i in tries) {
+                            if (ok) break
+                            try { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); ok = true } catch (e: Exception) { }
+                        }
+                        if (!ok) toast("This box has no Settings screen I can open. Use the adb command.")
+                    }) { Text("Open settings") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            try {
+                                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (e: Exception) { toast("Cannot open App info") }
+                        }) { Text("App info") }
+                        TextButton(onClick = { rcHelp = false }) { Text("Close") }
+                    }
+                },
+            )
         }
         rcAsk?.let { who ->
             AlertDialog(

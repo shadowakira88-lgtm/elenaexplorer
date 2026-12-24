@@ -52,6 +52,8 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     var box by remember { mutableStateOf(IntSize.Zero) }
     var typing by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(0) }
+    var inputOff by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val ratio = frame?.let { it.width.toFloat() / it.height } ?: 1f
     val ratioNow by rememberUpdatedState(ratio)
@@ -89,6 +91,19 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         }
     }
 
+    // is touch control switched on at the other end? (ask now and then, so the user is told instead of nothing happening)
+    LaunchedEffect(peerId, ask) {
+        while (isActive) {
+            try {
+                val i = withContext(Dispatchers.IO) { src.rcInfo() }
+                inputOff = !i.optBoolean("input", true)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+            delay(4000)
+        }
+    }
+
     // where the picture sits inside the box (it is shown "fit"), to turn a finger position into 0..1 of the other screen
     fun norm(p: Offset): Pair<Float, Float> {
         val b = boxNow
@@ -107,7 +122,8 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                 block()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                msg = e.message ?: "Failed"
+                note = e.message ?: "Failed"
+                if ((e as? SourceException)?.status == 409) inputOff = true
             }
         }
     }
@@ -153,6 +169,16 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         ) {
             val f = frame
             if (f != null) Image(f, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (inputOff || note.isNotEmpty()) {
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC5A1E1E)).padding(8.dp)) {
+                    Text(
+                        if (inputOff) "View only: touch control is OFF on $peerName. On that device open Shadow Explorer > Home > Remote control of this device > Turn on touch control (it shows the steps)."
+                        else note,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
             if (msg.isNotEmpty()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                     Text(msg, color = Color.White, fontSize = 14.sp)
