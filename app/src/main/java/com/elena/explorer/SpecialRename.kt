@@ -6,6 +6,8 @@ package com.elena.explorer
  */
 object SpecialRename {
     private val EP = Regex("(?i)(?<![a-z0-9])(s\\d{1,2}[ ._-]?e(?:p)?\\d{1,3}|\\d{1,2}x\\d{2,3})(?![a-z0-9])")
+    /** No season: E1, Ep1, Ep.01, Episode 1 -> "Ep1" (digits kept as written). */
+    private val EP_ONLY = Regex("(?i)(?<![a-z0-9])e(?:p(?:isode)?)?[ ._-]?(\\d{1,3})(?![a-z0-9])")
     private val VIDEO = setOf("mkv", "mp4", "avi", "mov", "m4v", "ts", "webm", "wmv", "flv", "mpg", "mpeg")
     private val SUBS = setOf("srt", "ass", "ssa", "vtt", "sub", "idx")
     private val LANG = Regex("(?i)[._ -](en|eng|ms|may|msa|ar|ara|id|ind|zh|chi|zho|fr|fre|fra|es|spa|de|ger|deu|ja|jpn|ko|kor|pt|por|ru|rus|hi|hin|th|tha|vi|vie|tr|tur|it|ita|nl|dut|pl|pol|forced|sdh)$")
@@ -20,7 +22,9 @@ object SpecialRename {
         val low = ext.lowercase()
         if (low !in VIDEO && low !in SUBS) return null
         val stem = fileName.substring(0, dot)
-        val token = EP.find(stem)?.value ?: return null
+        val token = EP.find(stem)?.value
+            ?: EP_ONLY.find(stem)?.groupValues?.get(1)?.let { "Ep$it" }
+            ?: return null
         var lang = ""
         if (low in SUBS) lang = LANG.find(stem)?.value?.let { "." + it.substring(1) } ?: ""
         return "$folderName $token$lang.$ext"

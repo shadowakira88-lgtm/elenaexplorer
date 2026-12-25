@@ -975,6 +975,21 @@ fun PaneView(
                     p.selected = emptySet()
                     toast("Copied ${sel.size} - open a folder and tap Paste")
                 }) { Text("Copy") }
+                if (sel.any { it.dir }) TextButton(onClick = {
+                    val folders = sel.filter { it.dir }
+                    val ps = p.source
+                    appScope.launch {
+                        try {
+                            val (plans, skipped) = withContext(Dispatchers.IO) { SpecialRename.plan(ps, folders) }
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (plans.isEmpty()) toast("Nothing to rename: no file with an episode (like S01E02 or Ep1) was found")
+                                else onDlg(Dlg.SpecialRename(p, plans, skipped))
+                            }
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not look in the folder")
+                        }
+                    }
+                }) { Text("Special rename") }
                 TextButton(onClick = {
                     Clip.set(p.source, sel, true)
                     p.selected = emptySet()
@@ -1005,21 +1020,6 @@ fun PaneView(
                         }
                     }
                 }) { Text("Hide") }
-                if (sel.any { it.dir }) TextButton(onClick = {
-                    val folders = sel.filter { it.dir }
-                    val ps = p.source
-                    appScope.launch {
-                        try {
-                            val (plans, skipped) = withContext(Dispatchers.IO) { SpecialRename.plan(ps, folders) }
-                            withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                if (plans.isEmpty()) toast("Nothing to rename: no file with a season/episode (like S01E02) was found")
-                                else onDlg(Dlg.SpecialRename(p, plans, skipped))
-                            }
-                        } catch (ex: Exception) {
-                            toast(ex.message ?: "Could not look in the folder")
-                        }
-                    }
-                }) { Text("Special rename") }
                 TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }
                 TextButton(onClick = { p.selected = emptySet() }) { Text("Clear") }
