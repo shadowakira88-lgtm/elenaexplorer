@@ -1,0 +1,158 @@
+run 108 sha ea4a3d8cbe496e43bcb74b8968a93e37421f41ec
+60:e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+61-    1. Kotlin compile daemon is ready
+62-
+63-> Task :app:createLegacyReleaseCompatibleScreenManifests
+64-> Task :app:extractDeepLinksLegacyRelease
+--
+94:> Task :app:compileLegacyReleaseKotlin FAILED
+95:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:42 Unresolved reference 'detectDragGestures'.
+96:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:63 Cannot infer type for this parameter. Please specify it explicitly.
+97:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:66 Cannot infer type for this parameter. Please specify it explicitly.
+98:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:333:11 Unresolved reference 'consume'.
+99-
+100:> Task :app:compileFullReleaseKotlin FAILED
+101:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:42 Unresolved reference 'detectDragGestures'.
+102:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:63 Cannot infer type for this parameter. Please specify it explicitly.
+103:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:66 Cannot infer type for this parameter. Please specify it explicitly.
+104:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:333:11 Unresolved reference 'consume'.
+105-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798216966744.json
+106-
+107-FAILURE: Build completed with 2 failures.
+108-
+--
+111:* What went wrong:
+112-Execution failed for task ':app:compileFullReleaseKotlin'.
+113-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+114-   > Compilation error. See log for more details
+115-
+--
+125:* What went wrong:
+126-Execution failed for task ':app:compileLegacyReleaseKotlin'.
+127-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+128-   > Compilation error. See log for more details
+129-
+--
+137:BUILD FAILED in 45s
+138-71 actionable tasks: 71 executed
+---- TAIL ----
+> Task :app:packageFullReleaseResources
+> Task :app:extractFullReleaseNativeSymbolTables
+> Task :app:mergeFullReleaseResources
+> Task :app:mergeFullReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:createFullReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksFullRelease
+> Task :app:parseFullReleaseLocalResources
+> Task :app:processFullReleaseMainManifest
+> Task :app:processFullReleaseManifest
+> Task :app:processFullReleaseManifestForPackage
+> Task :app:javaPreCompileFullRelease
+> Task :app:desugarFullReleaseFileDependencies
+> Task :app:mergeFullReleaseStartupProfile
+> Task :app:mergeFullReleaseShaders
+> Task :app:mergeFullReleaseArtProfile
+> Task :app:compileFullReleaseShaders NO-SOURCE
+> Task :app:generateFullReleaseAssets UP-TO-DATE
+> Task :app:mergeFullReleaseAssets
+> Task :app:compressFullReleaseAssets
+> Task :app:processFullReleaseResources
+> Task :app:extractFullReleaseVersionControlInfo
+> Task :app:collectFullReleaseDependencies
+> Task :app:sdkFullReleaseDependencyData
+> Task :app:validateSigningFullRelease
+> Task :app:writeFullReleaseAppMetadata
+> Task :app:writeFullReleaseSigningConfigVersions
+> Task :app:preLegacyReleaseBuild UP-TO-DATE
+> Task :app:mergeLegacyReleaseJniLibFolders
+> Task :app:optimizeFullReleaseResources
+> Task :app:checkLegacyReleaseDuplicateClasses
+> Task :app:generateLegacyReleaseBuildConfig
+> Task :app:checkLegacyReleaseAarMetadata
+> Task :app:generateLegacyReleaseResValues
+> Task :app:mapLegacyReleaseSourceSetPaths
+> Task :app:generateLegacyReleaseResources
+> Task :app:mergeLegacyReleaseNativeLibs
+> Task :app:mergeLegacyReleaseResources
+> Task :app:packageLegacyReleaseResources
+> Task :app:parseLegacyReleaseLocalResources
+
+> Task :app:compileFullReleaseKotlin
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+    1. Kotlin compile daemon is ready
+
+> Task :app:createLegacyReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksLegacyRelease
+> Task :app:processLegacyReleaseMainManifest
+> Task :app:processLegacyReleaseManifest
+> Task :app:processLegacyReleaseManifestForPackage
+
+> Task :app:stripLegacyReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libc++_shared.so, libffmpeg.so, libffmpeg.zip.so, libffmpegJNI.so, libffprobe.so, libpython.so, libpython.zip.so, libqjs.so, libtorrent4j.so, libvlc.so, libvlcjni.so.
+
+> Task :app:extractLegacyReleaseNativeSymbolTables
+> Task :app:mergeLegacyReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:processLegacyReleaseResources
+> Task :app:javaPreCompileLegacyRelease
+> Task :app:desugarLegacyReleaseFileDependencies
+> Task :app:mergeLegacyReleaseStartupProfile
+> Task :app:mergeExtDexFullRelease
+> Task :app:mergeLegacyReleaseArtProfile
+> Task :app:mergeLegacyReleaseShaders
+> Task :app:compileLegacyReleaseShaders NO-SOURCE
+> Task :app:generateLegacyReleaseAssets UP-TO-DATE
+> Task :app:mergeLegacyReleaseAssets
+> Task :app:mergeExtDexLegacyRelease
+> Task :app:extractLegacyReleaseVersionControlInfo
+> Task :app:compressLegacyReleaseAssets
+> Task :app:collectLegacyReleaseDependencies
+> Task :app:sdkLegacyReleaseDependencyData
+> Task :app:validateSigningLegacyRelease
+> Task :app:optimizeLegacyReleaseResources
+> Task :app:writeLegacyReleaseAppMetadata
+> Task :app:writeLegacyReleaseSigningConfigVersions
+
+> Task :app:compileLegacyReleaseKotlin FAILED
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:42 Unresolved reference 'detectDragGestures'.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:63 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:66 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:333:11 Unresolved reference 'consume'.
+
+> Task :app:compileFullReleaseKotlin FAILED
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:42 Unresolved reference 'detectDragGestures'.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:63 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:332:66 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/UiRc.kt:333:11 Unresolved reference 'consume'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798216966744.json
+
+FAILURE: Build completed with 2 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileFullReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileLegacyReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 45s
+71 actionable tasks: 71 executed
