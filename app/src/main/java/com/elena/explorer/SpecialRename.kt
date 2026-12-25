@@ -10,7 +10,7 @@ object SpecialRename {
     private val EP_ONLY = Regex("(?i)(?<![a-z0-9])e(?:p(?:isode)?)?[ ._-]?(\\d{1,3})(?![a-z0-9])")
     private val VIDEO = setOf("mkv", "mp4", "avi", "mov", "m4v", "ts", "webm", "wmv", "flv", "mpg", "mpeg")
     private val SUBS = setOf("srt", "ass", "ssa", "vtt", "sub", "idx")
-    private val LANG = Regex("(?i)[._ -](en|eng|ms|may|msa|ar|ara|id|ind|zh|chi|zho|fr|fre|fra|es|spa|de|ger|deu|ja|jpn|ko|kor|pt|por|ru|rus|hi|hin|th|tha|vi|vie|tr|tur|it|ita|nl|dut|pl|pol|forced|sdh)$")
+    private val LANG = Regex("(?i)[._ -](en|eng|ms|may|msa|ar|ara|id|ind|zh|chi|zho|fr|fre|fra|es|spa|de|ger|deu|ja|jpn|ko|kor|pt|por|ru|rus|hi|hin|th|tha|vi|vie|tr|tur|it|ita|nl|dut|pl|pol|forced|sdh)(?:[._ -]\\d{1,2})?$")
 
     class Plan(val from: String, val to: String, val oldName: String, val newName: String)
 
@@ -37,6 +37,7 @@ object SpecialRename {
         fun walk(dir: String, folderName: String, depth: Int) {
             val items = try { src.list(dir) } catch (e: Exception) { return }
             val taken = items.map { it.name.lowercase() }.toMutableSet()
+            val groups = LinkedHashMap<String, MutableList<Pair<FEntry, String>>>()
             for (e in items) {
                 if (e.dir) {
                     if (depth < 3) walk(e.path, folderName, depth + 1)
@@ -48,12 +49,30 @@ object SpecialRename {
                     continue
                 }
                 if (nn == e.name) continue
-                if (nn.lowercase() in taken) {
-                    skipped++
-                    continue
+                groups.getOrPut(nn.lowercase()) { ArrayList() }.add(Pair(e, nn))
+            }
+            for ((key, list) in groups) {
+                val isSub = list[0].second.substringAfterLast('.').lowercase() in SUBS
+                if (list.size == 1 && key !in taken) {
+                    val (e, nn) = list[0]
+                    taken.add(key)
+                    out.add(Plan(e.path, joinPath(dir, nn), e.name, nn))
+                } else if (isSub) {
+                    // several subtitles for the same episode and language: eng.1.srt, eng.2.srt, eng.3.srt
+                    var n = 0
+                    for ((e, nn) in list) {
+                        var cand: String
+                        do {
+                            n++
+                            val d = nn.lastIndexOf('.')
+                            cand = nn.substring(0, d) + "." + n + nn.substring(d)
+                        } while (cand.lowercase() in taken)
+                        taken.add(cand.lowercase())
+                        out.add(Plan(e.path, joinPath(dir, cand), e.name, cand))
+                    }
+                } else {
+                    skipped += list.size
                 }
-                taken.add(nn.lowercase())
-                out.add(Plan(e.path, joinPath(dir, nn), e.name, nn))
             }
         }
         folders.filter { it.dir }.forEach { walk(it.path, it.name, 0) }
