@@ -408,6 +408,19 @@ class FileServer(private val port: Int) {
                     Cast.play(App.instance, Cast.Req(if (isUrl) "" else from, path, j.optString("name"), j.optLong("pos", 0L).coerceAtLeast(0L)))
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/subs" -> {
+                    // text subtitles built into a video of this device (mp4 / mkv), as .srt text, for a paired device that plays it
+                    val f = LocalSource.jail(need(req, "path"))
+                    if (!f.isFile) throw SourceException("Not a file", 404)
+                    val arr = org.json.JSONArray()
+                    val ext = f.extension.lowercase()
+                    if (ext == "mp4" || ext == "m4v" || ext == "mov") {
+                        for (t in Mp4Subs.extract(f)) arr.put(JSONObject().put("lang", t.lang).put("name", t.name).put("def", false).put("srt", Mp4Subs.toSrt(t.cues)))
+                    } else if (ext == "mkv") {
+                        for (t in MkvSubs.extract(f)) arr.put(JSONObject().put("lang", t.lang).put("name", t.name).put("def", t.isDefault).put("srt", MkvSubs.toSrt(t)))
+                    }
+                    sendJson(out, 200, JSONObject().put("tracks", arr))
+                }
                 "/api/hide" -> {
                     LocalSource.setHidden(need(req, "path"), req.q["on"] != "0")
                     sendJson(out, 200, JSONObject().put("ok", true))
