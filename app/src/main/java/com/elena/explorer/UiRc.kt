@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -229,34 +230,69 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { leave() }) { Text("<") }
-            Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = { send { src.rcStop() }; leave() }) { Text("Stop") }
+    // full screen: system bars hidden, and the phone turns the same way as the other screen (a TV box is sideways)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val act = remember(ctx) { generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity }
+    androidx.compose.runtime.DisposableEffect(act) {
+        val before = act?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (act != null) {
+            val c = androidx.core.view.WindowInsetsControllerCompat(act.window, act.window.decorView)
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         }
-        if (landscape) {
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                screenBox(Modifier.weight(1f).fillMaxHeight())
-                if (mode != 0) RcPanel(mode, true, send = { act -> send(act) }, src = src)
-            }
-        } else {
-            Column(Modifier.weight(1f).fillMaxWidth()) {
-                screenBox(Modifier.weight(1f).fillMaxWidth())
-                if (mode != 0) RcPanel(mode, false, send = { act -> send(act) }, src = src)
-            }
-        }
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RcBtn(R.drawable.ph_caret_left) { send { src.rcKey("back") } }
-            RcBtn(R.drawable.ph_house) { send { src.rcKey("home") } }
-            RcBtn(R.drawable.ph_app_window) { send { src.rcKey("recents") } }
-            RcBtn(R.drawable.ph_keyboard) { typing = true }
-            RcBtn(R.drawable.ph_x_circle) { send { src.rcKey("backspace") } }
-            RcBtn(if (mode == 0) R.drawable.ph_hand_pointing else if (mode == 1) R.drawable.ph_mouse_simple else R.drawable.ph_game_controller) {
-                mode = (mode + 1) % 3
-                toast(if (mode == 0) "Touch screen mode" else if (mode == 1) "Mouse mode: drag to move the pointer, tap to click" else "TV remote mode: swipe or use the arrows, tap = OK")
+        onDispose {
+            if (act != null) {
+                act.requestedOrientation = before
+                androidx.core.view.WindowInsetsControllerCompat(act.window, act.window.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+    val wide = frame?.let { it.width >= it.height }
+    LaunchedEffect(wide) {
+        if (act != null && wide != null) {
+            act.requestedOrientation = if (wide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+
+    var bars by remember { mutableStateOf(false) } // top and bottom bars, shown with the floating button
+    val barColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        screenBox(Modifier.fillMaxSize())
+
+        if (bars) {
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(barColor).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { leave() }) { Text("<") }
+                Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = { send { src.rcStop() }; leave() }) { Text("Stop") }
+            }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(barColor).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                RcBtn(R.drawable.ph_caret_left) { send { src.rcKey("back") } }
+                RcBtn(R.drawable.ph_house) { send { src.rcKey("home") } }
+                RcBtn(R.drawable.ph_app_window) { send { src.rcKey("recents") } }
+                RcBtn(R.drawable.ph_keyboard) { typing = true }
+                RcBtn(R.drawable.ph_x_circle) { send { src.rcKey("backspace") } }
+                RcBtn(if (mode == 0) R.drawable.ph_hand_pointing else if (mode == 1) R.drawable.ph_mouse_simple else R.drawable.ph_game_controller) {
+                    mode = (mode + 1) % 3
+                    toast(if (mode == 0) "Touch screen mode" else if (mode == 1) "Mouse mode: drag to move the pointer, tap to click" else "TV remote mode: swipe or use the arrows, tap = OK")
+                }
+            }
+        }
+
+        if (mode != 0) {
+            Box(
+                (if (landscape) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = if (bars) 64.dp else 8.dp)),
+            ) { RcPanel(mode, landscape, send = { act2 -> send(act2) }, src = src) }
+        }
+
+        // floating button (drag it anywhere): shows or hides the top and bottom bars
+        Box(
+            Modifier.align(Alignment.TopStart).padding(top = 40.dp, start = 8.dp)
+                .rcOff("toggle").rcGrab("toggle")
+                .size(44.dp)
+                .background(RC_BTN, androidx.compose.foundation.shape.CircleShape)
+                .clickable { bars = !bars },
+            contentAlignment = Alignment.Center,
+        ) { Text(if (bars) "x" else "=", color = Color.White, fontSize = 20.sp) }
     }
 
     if (typing) {
@@ -282,14 +318,31 @@ private fun RcBtn(icon: Int, onClick: () -> Unit) {
     ) { PhIcon(icon, size = 28.dp) }
 }
 
+private val RC_BTN = Color(0xFF2B3140).copy(alpha = 0.8f) // 20% see-through
+
+/** Where the user dragged a floating button to (kept while the app runs). */
+private val rcDrag = androidx.compose.runtime.mutableStateMapOf<String, Offset>()
+
+private fun Modifier.rcOff(key: String): Modifier = this.offset {
+    val o = rcDrag[key] ?: Offset.Zero
+    androidx.compose.ui.unit.IntOffset(o.x.toInt(), o.y.toInt())
+}
+
+private fun Modifier.rcGrab(key: String): Modifier = this.pointerInput(key) {
+    androidx.compose.foundation.gestures.detectDragGestures { c, d ->
+        c.consume()
+        rcDrag[key] = (rcDrag[key] ?: Offset.Zero) + d
+    }
+}
+
 /** Buttons that sit outside the picture: at the right edge when the phone is sideways, under the picture when upright. 80% see-through. */
 @Composable
 private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> Unit, src: RemoteSource) {
     @Composable
     fun B(label: String?, icon: Int?, act: suspend () -> Unit) {
         Box(
-            Modifier.padding(3.dp).size(44.dp)
-                .background(Color.White.copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            Modifier.padding(3.dp).rcOff("b$mode" + (label ?: icon.toString())).rcGrab("b$mode" + (label ?: icon.toString())).size(44.dp)
+                .background(RC_BTN, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                 .clickable { send(act) },
             contentAlignment = Alignment.Center,
         ) {
@@ -332,9 +385,15 @@ private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> 
 /** A box to slide a finger in: up/down/left/right turn the mouse wheel that way. */
 @Composable
 private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
+    Column(Modifier.rcOff("scrollpad"), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(
+        Modifier.size(width = 88.dp, height = 16.dp).rcGrab("scrollpad")
+            .background(RC_BTN, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) { Text("drag", color = Color.White.copy(alpha = 0.7f), fontSize = 9.sp) }
     Box(
         Modifier.padding(3.dp).size(88.dp)
-            .background(Color.White.copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .background(RC_BTN, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
             .pointerInput(Unit) {
                 val step = 40.dp.toPx()
                 awaitEachGesture {
@@ -362,4 +421,5 @@ private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) { Text("scroll", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp) }
+    }
 }
