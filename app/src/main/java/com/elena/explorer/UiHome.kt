@@ -226,8 +226,10 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFF9CC7FF), true) {
-                                Panes.b.switchTo(RemoteSource(p.id))
-                                Panes.dual = true
+                                // the paired device goes in the top pane, one pane by default (the phone waits in the bottom pane for "2 panes")
+                                if (Panes.b.source.id != "local") Panes.b.switchTo(LocalSource)
+                                Panes.a.switchTo(RemoteSource(p.id))
+                                Panes.dual = false
                                 go(Screen.Explorer)
                             }
                             DevBtn(R.drawable.ph_images, "Gallery", PhBlue, Color(0xFF9CC7FF), addr != null) { go(Screen.Gallery(p.id)) }
@@ -263,7 +265,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
 
         // four logo buttons in a 2 x 2 grid
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { Panes.dual = false; go(Screen.Explorer) }, Modifier.weight(1f).height(72.dp)) {
+            Button(onClick = { Panes.dual = false; if (Panes.a.source.id != "local") Panes.a.switchTo(LocalSource); go(Screen.Explorer) }, Modifier.weight(1f).height(72.dp)) {
                 PhIcon(R.drawable.ph_folder_open, size = 36.dp, tint = MaterialTheme.colorScheme.onPrimary)
             }
             OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.weight(1f).height(72.dp)) {
