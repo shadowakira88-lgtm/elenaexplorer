@@ -75,7 +75,7 @@ class ExplorerService : Service() {
             scope.launch {
                 combine(Prefs.sharing, Transfers.state, RemoteDl.jobs, AppFg.on) { s, t, d, f -> Triple(s, t, d) }.collect { (sharing0, t, d) ->
                     fun idleNow() = Prefs.bgOnlyDl && !AppFg.on.value &&
-                        Transfers.state.value.let { it == null || it.finished } && RemoteDl.activeCount() == 0
+                        Transfers.state.value.let { it == null || it.finished } && RemoteDl.activeCount() == 0 && Sync.running.value.isEmpty()
                     var sharing = sharing0
                     if (idleNow()) {
                         // battery saver: wait a little (the user may just be switching apps), then switch everything off

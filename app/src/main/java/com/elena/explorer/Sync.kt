@@ -44,7 +44,7 @@ data class SyncJob(
     val srcPath: String,
     val dstId: String,
     val dstPath: String,
-    val everyMin: Int = 0, // 0 = only when "Sync now" is tapped
+    val everyMin: Int = 0, // 0 = only when "Sync now" is tapped, -1 = when files in the folder change, >0 = every N minutes
     val lastRun: Long = 0,
     val lastMsg: String = "",
 ) {
@@ -83,14 +83,68 @@ object Sync {
             emptyList()
         }
         appScope.launch(Dispatchers.IO) {
+            // nothing to look at unless a job runs on a timer: then wake up once a minute, otherwise hardly ever
             while (isActive) {
-                delay(60_000)
+                delay(if (jobs.value.any { it.everyMin > 0 }) 60_000 else 15 * 60_000L)
                 tick()
             }
+        }
+        refreshWatchers()
+        // catch up with what changed while the app was closed
+        appScope.launch(Dispatchers.IO) {
+            delay(8_000)
+            for (j in jobs.value) if (j.everyMin < 0 && j.srcId == "local") runNow(j.id)
+        }
+    }
+
+    // ---- "when files change": the system tells us, nothing is polled ----
+    private val observers = ArrayList<android.os.FileObserver>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pending = HashMap<String, Runnable>()
+
+    @Synchronized
+    private fun refreshWatchers() {
+        observers.forEach { try { it.stopWatching() } catch (e: Exception) { } }
+        observers.clear()
+        for (j in jobs.value) {
+            if (j.everyMin >= 0 || j.srcId != "local") continue
+            var n = 0
+            fun add(dir: java.io.File, depth: Int) {
+                if (n >= 400) return
+                n++
+                val mask = android.os.FileObserver.CREATE or android.os.FileObserver.CLOSE_WRITE or android.os.FileObserver.MOVED_TO
+                @Suppress("DEPRECATION")
+                val o = object : android.os.FileObserver(dir.absolutePath, mask) {
+                    override fun onEvent(event: Int, path: String?) {
+                        if (path == null || path.endsWith(".elpart") || path.endsWith(".moving")) return
+                        changed(j.id, event and android.os.FileObserver.CREATE != 0 && java.io.File(dir, path).isDirectory)
+                    }
+                }
+                try { o.startWatching(); observers.add(o) } catch (e: Exception) { }
+                if (depth < 8) dir.listFiles()?.filter { it.isDirectory }?.forEach { add(it, depth + 1) }
+            }
+            val root = java.io.File(j.srcPath)
+            if (root.isDirectory) add(root, 0)
+        }
+    }
+
+    /** Something changed in a watched folder: wait until it has been quiet for 30 seconds (files may still be arriving), then copy. */
+    private fun changed(id: String, newDir: Boolean) {
+        handler.post {
+            pending.remove(id)?.let { handler.removeCallbacks(it) }
+            val r = Runnable {
+                pending.remove(id)
+                if (Prefs.bgOnlyDl && !AppFg.on.value) return@Runnable // battery saver: it catches up when the app opens
+                if (newDir) appScope.launch(Dispatchers.IO) { refreshWatchers() }
+                if (jobs.value.any { it.id == id && it.everyMin < 0 }) runNow(id)
+            }
+            pending[id] = r
+            handler.postDelayed(r, 30_000)
         }
     }
 
     private fun persist(l: List<SyncJob>) {
+        appScope.launch(Dispatchers.IO) { refreshWatchers() }
         val a = JSONArray()
         l.forEach { a.put(it.toJson()) }
         Prefs.syncJson = a.toString()
@@ -127,6 +181,7 @@ object Sync {
     fun runNow(id: String) {
         if (active[id]?.isActive == true) return
         setProgress(id, "Waiting...")
+        try { ExplorerService.start(App.instance) } catch (e: Exception) { }
         val job = appScope.launch(Dispatchers.IO) {
             val j = jobs.value.firstOrNull { it.id == id } ?: return@launch
             // one backup at a time: phones and boxes are slow enough already
@@ -222,6 +277,7 @@ object Sync {
 
     fun everyLabel(m: Int) = when (m) {
         0 -> "Manual"
+        -1 -> "When files change"
         15 -> "Every 15 min"
         60 -> "Every hour"
         360 -> "Every 6 hours"
@@ -229,7 +285,8 @@ object Sync {
     }
 
     fun nextEvery(m: Int) = when (m) {
-        0 -> 15
+        0 -> -1
+        -1 -> 15
         15 -> 60
         60 -> 360
         360 -> 1440
