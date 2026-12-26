@@ -253,6 +253,13 @@ object Prefs {
             sp.edit().putBoolean("keep_alive", v).apply()
         }
 
+    /** Battery saver: in the background Shadow Explorer only runs while a download or transfer is going (no sharing server, no watchdog). */
+    var bgOnlyDl: Boolean
+        get() = sp.getBoolean("bg_only_dl", false)
+        set(v) {
+            sp.edit().putBoolean("bg_only_dl", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {

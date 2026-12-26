@@ -343,6 +343,22 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 }
                 Switch(checked = keepOn, onCheckedChange = { keepOn = it; Prefs.keepAlive = it; KeepAlive.sync(ctx) })
             }
+            var saveOn by remember { mutableStateOf(Prefs.bgOnlyDl) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Battery saver: background only for downloads", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "When the app is closed or in the background it switches everything off (sharing server, router and internet address updates, folder sync, the keep-running helper) and only stays alive while a download or transfer is running. It starts again when you open the app. Overrides the switch above.",
+                        fontSize = 12.sp,
+                    )
+                }
+                Switch(checked = saveOn, onCheckedChange = {
+                    saveOn = it
+                    Prefs.bgOnlyDl = it
+                    KeepAlive.sync(ctx)
+                    try { ExplorerService.start(ctx) } catch (e: Exception) { }
+                })
+            }
         }
         if (rcHelp) {
             val adb = "adb shell pm grant com.elena.explorer android.permission.WRITE_SECURE_SETTINGS"

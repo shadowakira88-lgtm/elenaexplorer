@@ -49,6 +49,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/** Is the app's screen open right now? (used by the "only run in background for downloads" battery saver) */
+object AppFg {
+    val on = MutableStateFlow(false)
+}
+
 object UiBus {
     /** Bumped every time the app comes to the foreground, so screens re-check permissions. */
     val resume = MutableStateFlow(0)
@@ -386,11 +391,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AppFg.on.value = true
+        if (Prefs.bgOnlyDl) try { ExplorerService.start(this) } catch (e: Exception) { }
         Nsd.startDiscovery()
     }
 
     override fun onStop() {
         super.onStop()
+        AppFg.on.value = false
         Nsd.stopDiscovery()
     }
 

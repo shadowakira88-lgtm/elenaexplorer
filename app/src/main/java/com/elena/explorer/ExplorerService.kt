@@ -73,10 +73,24 @@ class ExplorerService : Service() {
         if (!observing) {
             observing = true
             scope.launch {
-                combine(Prefs.sharing, Transfers.state, RemoteDl.jobs) { s, t, d -> Triple(s, t, d) }.collect { (sharing, t, d) ->
+                combine(Prefs.sharing, Transfers.state, RemoteDl.jobs, AppFg.on) { s, t, d, f -> Triple(s, t, d) }.collect { (sharing0, t, d) ->
+                    fun idleNow() = Prefs.bgOnlyDl && !AppFg.on.value &&
+                        Transfers.state.value.let { it == null || it.finished } && RemoteDl.activeCount() == 0
+                    var sharing = sharing0
+                    if (idleNow()) {
+                        // battery saver: wait a little (the user may just be switching apps), then switch everything off
+                        delay(20_000)
+                        if (idleNow()) {
+                            applySharing(false)
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                            return@collect
+                        }
+                    }
+                    sharing = Prefs.sharing.value
                     applySharing(sharing)
                     val nm = getSystemService(NotificationManager::class.java)
-                    nm.notify(NID, buildNotification(sharing, t, d))
+                    nm.notify(NID, buildNotification(sharing, Transfers.state.value, RemoteDl.jobs.value))
                     val transferring = t != null && !t.finished
                     val downloading = d.any { it.active }
                     if (!sharing && !transferring && !downloading) {

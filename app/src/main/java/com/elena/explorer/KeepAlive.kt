@@ -26,7 +26,7 @@ object KeepAlive {
     /** Makes the marker follow the setting and (un)starts the watchdog. Called when the app starts and when the switch changes. */
     fun sync(ctx: Context) {
         try {
-            if (Prefs.keepAlive) {
+            if (Prefs.keepAlive && !Prefs.bgOnlyDl) {
                 marker(ctx).apply { if (!exists()) createNewFile() }
                 ensureWatchdog(ctx)
             } else {

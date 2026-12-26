@@ -117,6 +117,7 @@ object Sync {
 
     /** Called every minute: starts the jobs whose time has come. */
     fun tick() {
+        if (Prefs.bgOnlyDl && !AppFg.on.value) return
         val now = System.currentTimeMillis()
         for (j in jobs.value) {
             if (j.everyMin > 0 && j.id !in running.value && now - j.lastRun >= j.everyMin * 60_000L) runNow(j.id)
