@@ -248,7 +248,7 @@ private fun EBtn(label: String, selected: Boolean = false, onClick: () -> Unit) 
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
+    ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal) }
 }
 
 @Composable
@@ -355,7 +355,7 @@ fun ImageEditor(src: FileSource, e: FEntry, bmp: Bitmap, onClose: () -> Unit, on
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             VBtn("✕", { close() })
-            Box(Modifier.weight(1f)) { Text("Edit", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            Box(Modifier.weight(1f)) { Text("Edit", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             EBtn(if (busy) "..." else "Save") {
                 if (busy) return@EBtn
                 busy = true

@@ -218,7 +218,8 @@ fun Modifier.kpNav(
 fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     androidx.compose.material3.Button(
         onClick = onClick,
-        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(10.dp)),
         enabled = enabled,
         content = content,
     )
@@ -228,7 +229,8 @@ fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean 
 fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     androidx.compose.material3.OutlinedButton(
         onClick = onClick,
-        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(10.dp)),
         enabled = enabled,
         content = content,
     )
@@ -238,7 +240,8 @@ fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: 
 fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     androidx.compose.material3.TextButton(
         onClick = onClick,
-        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.kpNav(onClick, enabled, RoundedCornerShape(10.dp)),
         enabled = enabled,
         content = content,
     )
@@ -251,5 +254,13 @@ fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Mo
         onCheckedChange = onCheckedChange,
         modifier = modifier.kpNav({ onCheckedChange?.invoke(!checked) }, enabled, RoundedCornerShape(16.dp)),
         enabled = enabled,
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            checkedThumbColor = androidx.compose.ui.graphics.Color(0xFF131415),
+            checkedTrackColor = androidx.compose.ui.graphics.Color(0xFF7EE2A0),
+            checkedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+            uncheckedThumbColor = androidx.compose.ui.graphics.Color(0xFFC9C9C5),
+            uncheckedTrackColor = androidx.compose.ui.graphics.Color(0x24FFFFFF),
+            uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+        ),
     )
 }

@@ -311,7 +311,7 @@ fun SyncScreen(onBack: () -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onBack) { Text("<") }
-            Text("Folder sync backup", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("Folder sync backup", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
         }
         Text(
             "New and changed files in the first folder are copied to the second folder. Files you delete are NEVER deleted in the backup.",
@@ -325,7 +325,7 @@ fun SyncScreen(onBack: () -> Unit) {
                 Text("${labelOf(j.srcId)}: ${j.srcPath}", fontSize = 12.sp)
                 Text("backed up to", fontSize = 12.sp)
                 Text("${labelOf(j.dstId)}: ${j.dstPath}", fontSize = 12.sp)
-                Text(busy ?: j.lastMsg.ifBlank { "Never synced yet" }, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(busy ?: j.lastMsg.ifBlank { "Never synced yet" }, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (busy == null) Button(onClick = { Sync.runNow(j.id) }) { Text("Sync now") }
                     else OutlinedButton(onClick = { Sync.stop(j.id) }) { Text("Stop") }

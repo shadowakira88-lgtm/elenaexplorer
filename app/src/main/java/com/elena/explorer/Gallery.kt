@@ -133,13 +133,13 @@ fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
             Text(
                 if (selectMode) "${selected.size} selected" else album?.name ?: "Gallery - ${src.label}",
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (album == null) {
-                TextButton(onClick = { picking = true }) { Text("+ Album", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { picking = true }) { Text("+ Album", fontWeight = FontWeight.Medium) }
             } else {
                 if (selectMode && selected.isNotEmpty()) {
                     TextButton(onClick = { askDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
@@ -172,7 +172,7 @@ fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("My albums", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
+                    Text("My albums", fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 6.dp))
                 }
                 if (albums.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {

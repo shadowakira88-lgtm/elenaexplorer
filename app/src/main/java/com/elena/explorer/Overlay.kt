@@ -179,7 +179,7 @@ fun AlertDialog(
         DialogFrame(onDismissRequest) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (title != null) {
-                    ProvideTextStyle(TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)) { title() }
+                    ProvideTextStyle(TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium)) { title() }
                 }
                 if (text != null) {
                     Box(Modifier.weight(1f, fill = false)) { text() }
@@ -258,7 +258,7 @@ private fun Key(label: String, modifier: Modifier = Modifier, accent: Boolean = 
             label,
             fontSize = if (label.length > 2) 12.sp else 16.sp,
             color = if (hi) Color.Black else cs.onSurface,
-            fontWeight = if (hi) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (hi) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Clip,
         )
@@ -375,7 +375,7 @@ private fun PromptBody(
             Modifier.padding(10.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ProvideTextStyle(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)) {
+            ProvideTextStyle(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)) {
                 title()
             }
             val hl = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)

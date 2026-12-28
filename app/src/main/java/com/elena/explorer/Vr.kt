@@ -177,7 +177,7 @@ fun VrSettingsCard() {
     SectionCard("VR settings") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("VR mode", fontWeight = FontWeight.Bold)
+                Text("VR mode", fontWeight = FontWeight.Medium)
                 Text(
                     "ON: the screen turns horizontal and the app is shown twice side by side (left mirrors right) for VR goggles. A yellow frame shows the view of each eye: match it to the lens frame of your goggles.",
                     fontSize = 13.sp,

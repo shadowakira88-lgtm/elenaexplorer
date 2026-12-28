@@ -99,7 +99,7 @@ fun NavWizard(onClose: () -> Unit) {
         text = {
             Column {
                 Text("Press the key on your keypad for:", fontSize = 14.sp)
-                Text(act.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(act.label, fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                 Text("Now: ${NavMap.name(act)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (last.isNotEmpty()) Text("Last key received: $last", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (act == NavAct.BACK) {

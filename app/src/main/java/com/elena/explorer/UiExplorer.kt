@@ -778,7 +778,7 @@ fun TransferBar() {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(10.dp)) {
-            Text(s.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            Text(s.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
             if (!s.finished) {
                 Text(s.currentFile, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                 if (s.bytesTotal > 0) {
@@ -970,12 +970,24 @@ fun PaneView(
                     }
                 }
                 Text("${sel.size} selected - $sizeText", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                TextButton(onClick = {
-                    Clip.set(p.source, sel, false)
-                    p.selected = emptySet()
-                    toast("Copied ${sel.size} - open a folder and tap Paste")
-                }) { Text("Copy") }
-                if (sel.any { it.dir }) TextButton(onClick = {
+                val shareCtx = androidx.compose.ui.platform.LocalContext.current
+                var more by remember { mutableStateOf(false) }
+                val hideAct = {
+                    val dirs = sel.filter { it.dir }
+                    val hs = p.source
+                    appScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { dirs.forEach { hs.setHidden(it.path, true) } }
+                            toast(if (dirs.size == 1) "Hidden. Show it again in Settings of the phone that owns the folder" else "${dirs.size} folders hidden. Show them again in Settings of the phone that owns them")
+                            p.selected = emptySet()
+                            p.refresh()
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not hide")
+                        }
+                    }
+                    Unit
+                }
+                val specialAct = {
                     val folders = sel.filter { it.dir }
                     val ps = p.source
                     appScope.launch {
@@ -989,40 +1001,32 @@ fun PaneView(
                             toast(ex.message ?: "Could not look in the folder")
                         }
                     }
-                }) { Text("Special rename") }
+                    Unit
+                }
+                TextButton(onClick = {
+                    Clip.set(p.source, sel, false)
+                    p.selected = emptySet()
+                    toast("Copied ${sel.size} - open a folder and tap Paste")
+                }) { Text("Copy") }
                 TextButton(onClick = {
                     Clip.set(p.source, sel, true)
                     p.selected = emptySet()
                     toast("Cut ${sel.size} - open a folder and tap Paste")
                 }) { Text("Cut") }
-                TextButton(onClick = {
-                    startTransfer(p.source, sel, other, false, onDlg)
-                    p.selected = emptySet()
-                }) { Text("Copy to other") }
-                TextButton(onClick = {
-                    startTransfer(p.source, sel, other, true, onDlg)
-                    p.selected = emptySet()
-                }) { Text("Move to other") }
-                val shareCtx = androidx.compose.ui.platform.LocalContext.current
-                TextButton(onClick = { shareFiles(shareCtx, p.source, sel) }) { Text("Share") }
                 if (sel.size == 1) TextButton(onClick = { onDlg(Dlg.Rename(p, sel[0])) }) { Text("Rename") }
-                if (sel.any { it.dir }) TextButton(onClick = {
-                    val dirs = sel.filter { it.dir }
-                    val hs = p.source
-                    appScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { dirs.forEach { hs.setHidden(it.path, true) } }
-                            toast(if (dirs.size == 1) "Hidden. Show it again in Settings of the phone that owns the folder" else "${dirs.size} folders hidden. Show them again in Settings of the phone that owns them")
-                            p.selected = emptySet()
-                            p.refresh()
-                        } catch (ex: Exception) {
-                            toast(ex.message ?: "Could not hide")
-                        }
-                    }
-                }) { Text("Hide") }
+                if (sel.any { it.dir }) TextButton(onClick = specialAct) { Text("Special rename") }
                 TextButton(onClick = { onDlg(Dlg.Delete(p, sel)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { p.selected = p.entries.map { it.path }.toSet() }) { Text("All") }
-                TextButton(onClick = { p.selected = emptySet() }) { Text("Clear") }
+                Box {
+                    TextButton(onClick = { more = true }) { Text("More") }
+                    androidx.compose.material3.DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Copy to other pane") }, onClick = { more = false; startTransfer(p.source, sel, other, false, onDlg); p.selected = emptySet() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Move to other pane") }, onClick = { more = false; startTransfer(p.source, sel, other, true, onDlg); p.selected = emptySet() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Share") }, onClick = { more = false; shareFiles(shareCtx, p.source, sel) })
+                        if (sel.any { it.dir }) androidx.compose.material3.DropdownMenuItem(text = { Text("Hide") }, onClick = { more = false; hideAct() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Select all") }, onClick = { more = false; p.selected = p.entries.map { it.path }.toSet() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; p.selected = emptySet() })
+                    }
+                }
             }
         } else if (clipSrc != null && clipItems.isNotEmpty() && p.path != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1056,7 +1060,7 @@ fun PaneView(
                             PhIcon(R.drawable.ph_hard_drive)
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text(r.label, fontWeight = FontWeight.Bold)
+                                Text(r.label, fontWeight = FontWeight.Medium)
                                 Text("${fmtSize(r.free)} free of ${fmtSize(r.total)}", fontSize = 12.sp)
                             }
                         }
@@ -1082,7 +1086,7 @@ fun PaneView(
                             PhIcon(R.drawable.ph_star)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(f.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(f.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(f.path, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = {
@@ -1220,5 +1224,5 @@ fun TransferCountdown(s: TransferState) {
         val sec = left % 60
         "Time left  " + (if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec))
     }
-    Text(txt, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    Text(txt, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }

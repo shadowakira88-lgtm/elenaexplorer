@@ -57,7 +57,7 @@ fun DevicePicker(pane: PaneState, onClose: () -> Unit) {
                     pane.switchTo(LocalSource)
                     onClose()
                 }) {
-                    Text("This phone", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("This phone", fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     if (pane.source.id == "local") Text("current", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
                 val res = online
@@ -77,7 +77,7 @@ fun DevicePicker(pane: PaneState, onClose: () -> Unit) {
                                 pane.switchTo(RemoteSource(p.id))
                                 onClose()
                             }) {
-                                Text(p.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(p.name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                 Spacer(Modifier.width(8.dp))
                                 if (pane.source.id == p.id) Text("current", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                             }

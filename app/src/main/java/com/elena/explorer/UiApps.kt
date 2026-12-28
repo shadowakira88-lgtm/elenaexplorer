@@ -253,7 +253,7 @@ fun AppsScreen(peerId: String, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             OutlinedButton(onClick = { model.refresh() }, enabled = !loading) { Text(if (loading) "Loading..." else "Refresh") }
         }
-        Text("Apps on ${model.deviceName}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Apps on ${model.deviceName}", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         Text(
             if (win) "Windows PC. Only Elena apps that have a Windows build can be installed here, and the PC asks for your OK first."
             else "Android device. You can install and update Elena apps on it from here.",
@@ -309,7 +309,7 @@ private fun ElenaAppRow(model: AppsModel, r: AppRow, win: Boolean) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(r.app.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(r.app.name, fontWeight = FontWeight.Medium, fontSize = 16.sp)
         if (r.app.desc.isNotBlank()) Text(r.app.desc, fontSize = 12.sp)
         val latest = r.latest?.let { AppVer.show(it) }
         val (line, color) = when {
@@ -365,7 +365,7 @@ private fun InstalledTab(model: AppsModel, win: Boolean) {
         items(shown, key = { it.pkg + "|" + it.name }) { a ->
             FocusRow(onClick = { detail = a }) {
                 Column(Modifier.weight(1f)) {
-                    Text(a.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(a.name, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                     if (!win) Text(a.pkg, fontSize = 11.sp)
                 }
                 Text(a.version.ifBlank { "" }, fontSize = 12.sp)

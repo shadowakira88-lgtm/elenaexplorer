@@ -70,7 +70,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row { TextButton(onClick = { if (section != null) section = null else onBack() }) { Text(if (section != null) "< Settings" else "< Back") } }
-        Text(section ?: "Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(section ?: "Settings", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         when (section) {
             null -> {
                 SettingsEntry("App update", "Version and check for updates") { section = "App update" }
@@ -116,7 +116,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Automatic port forwarding (UPnP)", fontWeight = FontWeight.Bold)
+                Text("Automatic port forwarding (UPnP)", fontWeight = FontWeight.Medium)
                 Text("Asks your router to open the port so the other phone can reach this one from the internet.", fontSize = 13.sp)
             }
             Switch(checked = upnp, onCheckedChange = {
@@ -140,7 +140,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Publish internet address", fontWeight = FontWeight.Bold)
+                Text("Publish internet address", fontWeight = FontWeight.Medium)
                 Text("Saves this device's internet IP and port in an online directory so your other devices find it without DDNS. The router must forward the port and your ISP must give a real public IP. The pairing token is never uploaded.", fontSize = 13.sp)
                 Text(wanStatus, fontSize = 12.sp)
             }
@@ -166,7 +166,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Read-only mode", fontWeight = FontWeight.Bold)
+                Text("Read-only mode", fontWeight = FontWeight.Medium)
                 Text("Other phones can browse and download but not change anything here.", fontSize = 13.sp)
             }
             Switch(checked = ro, onCheckedChange = {
@@ -177,7 +177,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Hide empty standard folders", fontWeight = FontWeight.Bold)
+                Text("Hide empty standard folders", fontWeight = FontWeight.Medium)
                 Text("Leaves Movies, Music, Pictures, DCIM, Download and similar folders out of the list when they are empty. Takes effect the next time a folder is opened or refreshed.", fontSize = 13.sp)
             }
             Switch(checked = hideStd, onCheckedChange = {
@@ -186,7 +186,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             })
         }
         var hiddenList by remember { mutableStateOf(Prefs.hiddenFolders()) }
-        Text("Hidden folders", fontWeight = FontWeight.Bold)
+        Text("Hidden folders", fontWeight = FontWeight.Medium)
         Text("Folders hidden on this phone, also for the other paired devices and Shadow Kodi that browse it. Use \"Hide this folder\" in the file menu to add one.", fontSize = 13.sp)
         if (hiddenList.isEmpty()) Text("None", fontSize = 13.sp)
         for (h in hiddenList) {
@@ -200,7 +200,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Start sharing after reboot", fontWeight = FontWeight.Bold)
+                Text("Start sharing after reboot", fontWeight = FontWeight.Medium)
                 Text("If sharing was ON when the phone restarted.", fontSize = 13.sp)
             }
             Switch(checked = auto, onCheckedChange = {
@@ -211,7 +211,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Keep downloads running", fontWeight = FontWeight.Bold)
+                Text("Keep downloads running", fontWeight = FontWeight.Medium)
                 Text("If Shadow Explorer is killed or the device restarts, unfinished downloads (for paired phones) start again by themselves and continue. Off = they continue only when you open the app.", fontSize = 13.sp)
             }
             Switch(checked = keepDl, onCheckedChange = {
@@ -223,10 +223,10 @@ fun SettingsScreen(onBack: () -> Unit) {
             "Keypad" -> {
         NavKeysCard()
 
-        Text("Keypad mapping", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Keypad mapping", fontSize = 18.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Use keypad / gamepad keys", fontWeight = FontWeight.Bold)
+                Text("Use keypad / gamepad keys", fontWeight = FontWeight.Medium)
                 Text("Control the file explorer with D-pad, gamepad buttons or a keyboard. A highlighted cursor shows where you are.", fontSize = 13.sp)
             }
             Switch(checked = kmOn, onCheckedChange = { KeyMap.setEnabled(it) })
@@ -308,7 +308,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 private fun SettingsEntry(title: String, sub: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

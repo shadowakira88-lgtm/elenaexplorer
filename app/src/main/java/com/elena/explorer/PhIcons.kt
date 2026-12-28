@@ -11,8 +11,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Phosphor Icons (Duotone) as vector drawables: the soft second layer keeps its 20% opacity, so the icon stays two-tone. */
-val PhBlue = Color(0xFF9CC7FF)
+/** Phosphor Icons (Regular) as vector drawables: the soft second layer keeps its 20% opacity, so the icon stays two-tone. */
+val PhBlue = Color(0xFFA8A8A3) // the quiet icon colour (name kept from the old blue)
 val PhGreen = Color(0xFF7EE2A0)
 
 @Composable

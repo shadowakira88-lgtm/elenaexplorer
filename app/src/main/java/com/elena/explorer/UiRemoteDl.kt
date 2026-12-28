@@ -40,7 +40,7 @@ fun RemoteDownloadsCard(jobs: List<DlJob>) {
     SectionCard("Downloads for paired phones") {
         jobs.forEach { j ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(j.shownName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(j.shownName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                 if (j.st == "running" || j.st == "waiting" || j.st == "paused") {
                     if (j.total > 0) LinearProgressIndicator(progress = { (j.done.toFloat() / j.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -131,7 +131,7 @@ fun DownloadsScreen(peerId: String, onBack: () -> Unit) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             OutlinedButton(onClick = { scope.launch { load() } }) { Text("Refresh") }
         }
-        Text("Downloads on $name", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Downloads on $name", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         Text("Updates by itself every 2 seconds.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
         if (loaded && error == null && jobs.isEmpty()) Text("Nothing is downloading on $name.", fontSize = 14.sp)
@@ -141,7 +141,7 @@ fun DownloadsScreen(peerId: String, onBack: () -> Unit) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(jobs, key = { it.id }) { j ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(j.shownName, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                    Text(j.shownName, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                     if (j.st == "running" || j.st == "waiting" || j.st == "paused") {
                         if (j.total > 0) LinearProgressIndicator(progress = { (j.done.toFloat() / j.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

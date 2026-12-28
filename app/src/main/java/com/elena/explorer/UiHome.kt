@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Box
@@ -44,28 +46,35 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SectionCard(title: String, collapsible: Boolean = false, content: @Composable () -> Unit) {
-    // a collapsible card starts closed; tapping the title (with its small arrow on the right) opens or closes it
+fun SectionCard(title: String, collapsible: Boolean = false, icon: Int? = null, status: String? = null, content: @Composable () -> Unit) {
+    // a collapsible card starts closed; tapping the title row opens or closes it
     var open by rememberSaveable(title) { mutableStateOf(!collapsible) }
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (collapsible) {
-                val sh = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-                Row(
-                    Modifier.fillMaxWidth().kpNav({ open = !open }, shape = sh).clickable { open = !open },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                    PhIcon(R.drawable.ph_caret_down, Modifier.rotate(if (open) 180f else 0f), size = 22.dp)
+        val head: @Composable (Modifier) -> Unit = { m ->
+            Row(m.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    PhIcon(icon, size = 20.dp)
+                    Spacer(Modifier.width(10.dp))
                 }
-            } else {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                if (status != null) {
+                    Text(status, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (collapsible) PhIcon(R.drawable.ph_caret_down, Modifier.rotate(if (open) 180f else 0f), size = 18.dp)
             }
-            if (open) content()
         }
+        if (collapsible) {
+            head(Modifier.kpNav({ open = !open }, shape = RoundedCornerShape(8.dp)).clickable { open = !open })
+        } else head(Modifier)
+        if (open) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
 
@@ -168,9 +177,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Shadow Explorer", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Shadow Explorer", fontSize = 26.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground)
 
-        SectionCard("Paired devices") {
+        SectionCard("Paired devices", icon = R.drawable.ph_television) {
             if (peers.isEmpty()) {
                 Text(
                     "No device yet. Open \"My pairing code\" on the other phone, then tap Add device here and scan it.",
@@ -184,7 +193,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), card),
+                        .background(Color.Transparent, card),
                 ) {
                     Row(
                         Modifier
@@ -197,12 +206,12 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         Box(
                             Modifier
                                 .size(10.dp)
-                                .background(if (addr != null) Color(0xFF4CAF50) else Color(0xFF777777), CircleShape),
+                                .background(if (addr != null) PhGreen else Color(0xFF5C5C58), CircleShape),
                         )
                         Spacer(Modifier.width(10.dp))
-                        PhIcon(deviceIconRes(p.name), tint = if (addr != null) PhGreen else PhBlue)
+                        PhIcon(deviceIconRes(p.name), tint = if (addr != null) MaterialTheme.colorScheme.onSurface else PhBlue.copy(alpha = 0.6f))
                         Spacer(Modifier.width(10.dp))
-                        Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
+                        Text(p.name, fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
                         if (isOpen) {
                             val del = RoundedCornerShape(10.dp)
                             Box(
@@ -225,21 +234,21 @@ fun HomeScreen(go: (Screen) -> Unit) {
                             TextButton(onClick = { go(Screen.Rc(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_monitor_play, "Remote", addr != null, row = true) }
                         }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFF9CC7FF), true) {
+                            DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFFC9C9C5), true) {
                                 // the paired device goes in the top pane, one pane by default (the phone waits in the bottom pane for "2 panes")
                                 if (Panes.b.source.id != "local") Panes.b.switchTo(LocalSource)
                                 Panes.a.switchTo(RemoteSource(p.id))
                                 Panes.dual = false
                                 go(Screen.Explorer)
                             }
-                            DevBtn(R.drawable.ph_images, "Gallery", PhBlue, Color(0xFF9CC7FF), addr != null) { go(Screen.Gallery(p.id)) }
-                            DevBtn(R.drawable.ph_squares_four, "Apps", PhBlue, Color(0xFF9CC7FF), addr != null) { go(Screen.Apps(p.id)) }
+                            DevBtn(R.drawable.ph_images, "Gallery", PhBlue, Color(0xFFC9C9C5), addr != null) { go(Screen.Gallery(p.id)) }
+                            DevBtn(R.drawable.ph_squares_four, "Apps", PhBlue, Color(0xFFC9C9C5), addr != null) { go(Screen.Apps(p.id)) }
                             // Share: ON = the icon lights up green, OFF = the icon is dim (this device may / may not open the files on this phone)
                             DevBtn(
                                 R.drawable.ph_share_network,
                                 if (p.share) "Share ON" else "Share OFF",
                                 if (p.share) PhGreen else PhBlue.copy(alpha = 0.35f),
-                                if (p.share) PhGreen else Color(0xFF6B7A90),
+                                if (p.share) PhGreen else Color(0xFF6A6A66),
                                 true,
                             ) { Prefs.setPeerShare(p.id, !p.share) }
                         }
@@ -263,30 +272,30 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val dls by RemoteDl.jobs.collectAsState()
         if (dls.isNotEmpty()) RemoteDownloadsCard(dls)
 
-        // four logo buttons in a 2 x 2 grid
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { Panes.dual = false; if (Panes.a.source.id != "local") Panes.a.switchTo(LocalSource); go(Screen.Explorer) }, Modifier.weight(1f).height(72.dp)) {
-                PhIcon(R.drawable.ph_folder_open, size = 36.dp, tint = MaterialTheme.colorScheme.onPrimary)
+        // Files, Gallery, Sync, Settings: one quiet row with labels
+        Row(
+            Modifier.fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                .padding(vertical = 4.dp, horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            DevBtn(R.drawable.ph_folder_open, "Files", MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurface, true) {
+                Panes.dual = false
+                if (Panes.a.source.id != "local") Panes.a.switchTo(LocalSource)
+                go(Screen.Explorer)
             }
-            OutlinedButton(onClick = { go(Screen.Gallery("local")) }, Modifier.weight(1f).height(72.dp)) {
-                PhIcon(R.drawable.ph_images, size = 36.dp)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { go(Screen.Sync) }, Modifier.weight(1f).height(72.dp)) {
-                PhIcon(R.drawable.ph_arrows_clockwise, size = 36.dp)
-            }
-            OutlinedButton(onClick = { go(Screen.Settings) }, Modifier.weight(1f).height(72.dp)) {
-                PhIcon(R.drawable.ph_gear, size = 36.dp)
-            }
+            DevBtn(R.drawable.ph_images, "Gallery", PhBlue, Color(0xFFC9C9C5), true) { go(Screen.Gallery("local")) }
+            DevBtn(R.drawable.ph_arrows_clockwise, "Sync", PhBlue, Color(0xFFC9C9C5), true) { go(Screen.Sync) }
+            DevBtn(R.drawable.ph_gear, "Settings", PhBlue, Color(0xFFC9C9C5), true) { go(Screen.Settings) }
         }
         val logCtx = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { AppLog.share(logCtx) }, Modifier.fillMaxWidth()) { Text("Share log to Elena") }
 
-        SectionCard("VR mode", collapsible = true) {
+        SectionCard("VR mode", collapsible = true, icon = R.drawable.ph_game_controller, status = if (vr.on) "on" else "off") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (vr.on) "VR mode is ON" else "VR mode is OFF", fontWeight = FontWeight.Bold)
+                    Text(if (vr.on) "VR mode is ON" else "VR mode is OFF", fontWeight = FontWeight.Medium)
                     Text(
                         "ON: the screen turns horizontal and the app is shown twice side by side (left mirrors right) for VR goggles. Fine-tune it in Settings.",
                         fontSize = 13.sp,
@@ -302,13 +311,13 @@ fun HomeScreen(go: (Screen) -> Unit) {
         val rcLive by Rc.live.collectAsState()
         var rcAuto by remember { mutableStateOf(Prefs.rcAuto) }
         var rcHelp by remember { mutableStateOf(false) }
-        SectionCard("Remote control of this device", collapsible = true) {
+        SectionCard("Remote control", collapsible = true, icon = R.drawable.ph_monitor_play, status = if (rcInput) "touch on" else "view only") {
             Text(
                 "Lets your paired devices see this screen" + (if (rcInput) " and tap, swipe and type on it" else "") +
                     ". You must allow it each time (Android asks you), and the paired device needs Share ON for it here.",
                 fontSize = 13.sp,
             )
-            Text(if (rcActive) "Screen is being shared right now" else if (rcLive) "Ready: waiting in standby for a paired device" else "Not shared", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(if (rcActive) "Screen is being shared right now" else if (rcLive) "Ready: waiting in standby for a paired device" else "Not shared", fontWeight = FontWeight.Medium, fontSize = 14.sp)
             Text(if (rcInput) "Touch control: ON" else "Touch control: OFF (view only)", fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rcLive || rcActive) OutlinedButton(onClick = { Rc.stop() }) { Text("Stop sharing") }
@@ -323,7 +332,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Auto-accept from paired devices", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Auto-accept from paired devices", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "Paired devices with Share ON open remote control without asking. Android still needs one Allow after this app starts; after that it stays ready until you press Stop sharing.",
                         fontSize = 12.sp,
@@ -334,10 +343,10 @@ fun HomeScreen(go: (Screen) -> Unit) {
             if (!rcInput) Text("Touch control: in Accessibility settings, open Shadow Explorer and switch it on.", fontSize = 12.sp)
         }
         var keepOn by remember { mutableStateOf(Prefs.keepAlive) }
-        SectionCard("Keep running", collapsible = true) {
+        SectionCard("Background", collapsible = true, icon = R.drawable.ph_arrows_clockwise) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Always keep Shadow Explorer running", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Always keep Shadow Explorer running", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "A helper checks every 5 seconds and starts Shadow Explorer again if it has stopped. For the best result run the adb lines from Elena once on this device.",
                         fontSize = 12.sp,
@@ -348,7 +357,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             var saveOn by remember { mutableStateOf(Prefs.bgOnlyDl) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Battery saver: background only for downloads", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Battery saver: background only for downloads", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
                         "When the app is closed or in the background it switches everything off (sharing server, router and internet address updates, folder sync, the keep-running helper) and only stays alive while a download or transfer is running. It starts again when you open the app. Overrides the switch above.",
                         fontSize = 12.sp,
@@ -373,7 +382,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         Text("2. Choose Shadow Explorer and switch it on.", fontSize = 13.sp)
                         Text("3. If it is greyed out (Android 12+): open App info for Shadow Explorer, tap the 3 dots, then 'Allow restricted settings', and try again.", fontSize = 13.sp)
                         Text("No Accessibility menu on this box? On a PC with adb, run this once, then press 'Turn on touch control' again:", fontSize = 13.sp)
-                        Text(adb, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(adb, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                 },
                 confirmButton = {
@@ -415,7 +424,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             )
         }
 
-        SectionCard("Keypad", collapsible = true) {
+        SectionCard("Keypad", collapsible = true, icon = R.drawable.ph_keyboard) {
             Text(
                 "Teach the app your keypad: press the keys you want for Up, Down, Left, Right, OK, Back and Menu. " +
                     "After that the whole app (Home, Settings, dialogs, keyboard, explorer) works with those keys.",
@@ -432,10 +441,10 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
         }
 
-        SectionCard("Share this phone", collapsible = true) {
+        SectionCard("Share this phone", collapsible = true, icon = R.drawable.ph_share_network) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(Prefs.deviceName, fontWeight = FontWeight.Bold)
+                    Text(Prefs.deviceName, fontWeight = FontWeight.Medium)
                     Text(
                         if (running) "Ready - use the Share button on each paired device to allow or block it"
                         else "Starting...",
@@ -445,16 +454,16 @@ fun HomeScreen(go: (Screen) -> Unit) {
             }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             if (running) {
-                Text("Same Wi-Fi:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Same Wi-Fi:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 if (lan.isEmpty()) Text("No Wi-Fi address yet", fontSize = 13.sp)
                 lan.forEach { Text("$it:$port", fontSize = 14.sp) }
-                Text("From the internet:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("From the internet:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 val pub = web ?: ext
                 Text(if (pub != null) "$pub:$port" else "(public address not known yet)", fontSize = 14.sp)
                 Text(
                     upnp,
                     fontSize = 13.sp,
-                    color = if (upnpOk) Color(0xFF7BE0A0) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (upnpOk) PhGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (cgnat) {
                     Text(

@@ -82,7 +82,7 @@ fun MyCodeScreen(onBack: () -> Unit) {
         Row {
             TextButton(onClick = onBack) { Text("< Back") }
         }
-        Text("My pairing code", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("My pairing code", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         Text(
             "On the other phone: Add device > Scan QR. Anyone who gets this code can control the files on this phone, " +
                 "so only share it with yourself.",
@@ -109,7 +109,7 @@ fun MyCodeScreen(onBack: () -> Unit) {
                 ctx.startActivity(Intent.createChooser(i, "Send code").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }) { Text("Send") }
         }
-        Text("Addresses inside this code:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("Addresses inside this code:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
         ServerState.addresses().forEach { Text(it, fontSize = 13.sp) }
         SelectionContainer {
             Text(code, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -186,7 +186,7 @@ fun AddDeviceScreen(onBack: () -> Unit) {
         Row {
             TextButton(onClick = onBack) { Text("< Back") }
         }
-        Text("Add device", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("Add device", fontSize = 22.sp, fontWeight = FontWeight.Medium)
         Text(
             "Open \"My pairing code\" on the other phone, then scan its QR or paste the code. " +
                 "Do the same in the other direction if you also want to control this phone from that one.",
