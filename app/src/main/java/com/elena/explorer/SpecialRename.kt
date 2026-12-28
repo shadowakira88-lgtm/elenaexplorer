@@ -10,11 +10,15 @@ package com.elena.explorer
  */
 object SpecialRename {
     private val SE = Regex("(?i)(?<![a-z0-9])s(\\d{1,2})[ ._-]?e(?:p)?(\\d{1,3})(?![a-z0-9])")
+    private val WORDS = Regex("(?i)(?<![a-z0-9])(?:season|musim)[ ._-]*(\\d{1,2})[ ._,\\-\\[\\]()]*(?:episode|episod|ep|e)[ ._-]*(\\d{1,3})(?![a-z0-9])")
     private val X = Regex("(?i)(?<![a-z0-9])(\\d{1,2})x(\\d{2,3})(?![a-z0-9])")
     private val EP_ONLY = Regex("(?i)(?<![a-z0-9])(?:episode|episod|ep|e)[ ._-]?(\\d{1,3})(?![a-z0-9])")
     private val VIDEO = setOf("mkv", "mp4", "avi", "mov", "m4v", "ts", "webm", "wmv", "flv", "mpg", "mpeg")
     private val SUBS = setOf("srt", "ass", "ssa", "vtt", "sub", "idx")
     private val LANG = Regex("(?i)[._ -](en|eng|ms|may|msa|ar|ara|id|ind|zh|chi|zho|fr|fre|fra|es|spa|de|ger|deu|ja|jpn|ko|kor|pt|por|ru|rus|hi|hin|th|tha|vi|vie|tr|tur|it|ita|nl|dut|pl|pol|forced|sdh)(?:[._ -]\\d{1,2})?$")
+
+    /** [ask] = the folder has seasons but no season 1 and also files without a season: the user must say whether those are season 1. */
+    class Result(val plans: List<Plan>, val skipped: Int, val ask: Boolean = false)
 
     class Plan(val from: String, val to: String, val oldName: String, val newName: String)
 
@@ -23,6 +27,7 @@ object SpecialRename {
 
     private fun parse(stem: String): Tok? {
         SE.find(stem)?.let { return Tok(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[2]) }
+        WORDS.find(stem)?.let { return Tok(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[2]) }
         X.find(stem)?.let { return Tok(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[2]) }
         EP_ONLY.find(stem)?.let { return Tok(null, it.groupValues[1].toInt(), it.groupValues[1]) }
         return null
@@ -52,7 +57,7 @@ object SpecialRename {
     }
 
     /** Looks through the folders (3 levels deep) and lists what would be renamed. */
-    fun plan(src: FileSource, folders: List<FEntry>): Pair<List<Plan>, Int> {
+    fun plan(src: FileSource, folders: List<FEntry>, assumeS1: Boolean?): Result {
         val out = ArrayList<Plan>()
         var skipped = 0
         for (root in folders.filter { it.dir }) {
@@ -72,14 +77,20 @@ object SpecialRename {
                 if (d <= 0 || (ext(e.name) !in VIDEO && ext(e.name) !in SUBS)) null else parse(e.name.substring(0, d))?.season
             }.toSet()
             // seasons exist but not season 1: the files without a season are season 1
-            val defSeason = if (seasons.isNotEmpty() && 1 !in seasons) 1 else null
+            val noSeasonFiles = all.any { (_, e) ->
+                val d = e.name.lastIndexOf('.')
+                d > 0 && (ext(e.name) in VIDEO || ext(e.name) in SUBS) && parse(e.name.substring(0, d))?.let { it.season == null } == true
+            }
+            val needAsk = seasons.isNotEmpty() && 1 !in seasons && noSeasonFiles
+            if (needAsk && assumeS1 == null) return Result(emptyList(), 0, true)
+            val defSeason = if (needAsk && assumeS1 == true) 1 else null
 
             // pass 2: new names, per directory, several subtitles of one episode get .1 .2 .3
             val groups = LinkedHashMap<String, MutableList<Triple<String, FEntry, String>>>() // dir|newname -> (dir, file, newname)
             for ((dir, e) in all) {
                 val nn = newName(root.name, e.name, defSeason)
                 if (nn == null) { skipped++; continue }
-                if (nn == e.name) continue
+                if (nn.equals(e.name, ignoreCase = true)) continue
                 groups.getOrPut(dir + "|" + nn.lowercase()) { ArrayList() }.add(Triple(dir, e, nn))
             }
             val taken = HashMap<String, MutableSet<String>>()
@@ -108,7 +119,7 @@ object SpecialRename {
                 }
             }
         }
-        return Pair(out, skipped)
+        return Result(out, skipped)
     }
 
     /**

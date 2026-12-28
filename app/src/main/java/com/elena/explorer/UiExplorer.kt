@@ -254,6 +254,7 @@ sealed class Dlg {
     class Rename(val pane: PaneState, val e: FEntry) : Dlg()
     class NewFolder(val pane: PaneState) : Dlg()
     class Delete(val pane: PaneState, val list: List<FEntry>) : Dlg()
+    class AskSeason1(val pane: PaneState, val folders: List<FEntry>) : Dlg()
     class SpecialRename2(val pane: PaneState, val sel: List<FEntry>) : Dlg()
     class SpecialRename(val pane: PaneState, val plans: List<SpecialRename.Plan>, val skipped: Int) : Dlg()
     class Conflict(
@@ -340,6 +341,23 @@ fun iconFor(e: FEntry): Int {
         "zip", "rar", "7z", "tar", "gz" -> R.drawable.ph_file_zip
         "apk" -> R.drawable.ph_package
         else -> R.drawable.ph_file
+    }
+}
+
+/** Looks through the folders for "Special rename"; asks first when season-less files sit in a folder that has seasons but no season 1. */
+private fun startSpecialRename(p: PaneState, folders: List<FEntry>, assumeS1: Boolean?, onDlg: (Dlg) -> Unit) {
+    val ps = p.source
+    appScope.launch {
+        try {
+            val r = withContext(Dispatchers.IO) { SpecialRename.plan(ps, folders, assumeS1) }
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (r.ask) onDlg(Dlg.AskSeason1(p, folders))
+                else if (r.plans.isEmpty()) toast("Nothing to rename: no file with an episode (like S01E02, Season 2 Episode 1 or Ep1) needs a new name")
+                else onDlg(Dlg.SpecialRename(p, r.plans, r.skipped))
+            }
+        } catch (ex: Exception) {
+            toast(ex.message ?: "Could not look in the folder")
+        }
     }
 }
 
@@ -544,6 +562,13 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
                 }) { Text("Rename") }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+        )
+        is Dlg.AskSeason1 -> AlertDialog(
+            onDismissRequest = { dlg = null },
+            title = { Text("Is this season 1?") },
+            text = { Text("This folder has files of later seasons but none of season 1, and some files have an episode number without a season. Are those files season 1?", fontSize = 13.sp) },
+            confirmButton = { TextButton(onClick = { dlg = null; startSpecialRename(d.pane, d.folders, true) { dlg = it } }) { Text("Yes, season 1") } },
+            dismissButton = { TextButton(onClick = { dlg = null; startSpecialRename(d.pane, d.folders, false) { dlg = it } }) { Text("No, keep Ep") } },
         )
         is Dlg.SpecialRename2 -> TextPrompt(
             title = { Text("Season and first episode, like: 2 5") },
@@ -1015,22 +1040,7 @@ fun PaneView(
                     }
                     Unit
                 }
-                val specialAct = {
-                    val folders = sel.filter { it.dir }
-                    val ps = p.source
-                    appScope.launch {
-                        try {
-                            val (plans, skipped) = withContext(Dispatchers.IO) { SpecialRename.plan(ps, folders) }
-                            withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                if (plans.isEmpty()) toast("Nothing to rename: no file with an episode (like S01E02 or Ep1) was found")
-                                else onDlg(Dlg.SpecialRename(p, plans, skipped))
-                            }
-                        } catch (ex: Exception) {
-                            toast(ex.message ?: "Could not look in the folder")
-                        }
-                    }
-                    Unit
-                }
+                val specialAct = { startSpecialRename(p, sel.filter { it.dir }, null, onDlg) }
                 TextButton(onClick = {
                     Clip.set(p.source, sel, false)
                     p.selected = emptySet()
