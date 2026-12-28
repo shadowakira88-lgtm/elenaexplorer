@@ -528,8 +528,8 @@ public sealed class MainForm : Form
         Cursor = Cursors.WaitCursor;
         try
         {
-            using var ca = new PhoneClient(a);
-            using var cb = new PhoneClient(b);
+            var ca = new PhoneClient(a);
+            var cb = new PhoneClient(b);
             var e1 = await ca.Introduce(b, _pc.Id, CancellationToken.None);
             var e2 = await cb.Introduce(a, _pc.Id, CancellationToken.None);
             var msg = e1 == null && e2 == null ? a.Name + " and " + b.Name + " now list each other." : string.Join("\n", new[] { e1, e2 }.Where(x => x != null));

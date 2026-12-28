@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable
 fun SectionCard(title: String, collapsible: Boolean = false, icon: Int? = null, status: String? = null, content: @Composable () -> Unit) {
