@@ -135,6 +135,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
     var keypadWizard by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Peer?>(null) }
     var openId by remember { mutableStateOf<String?>(null) }
+    var pairFrom by remember { mutableStateOf<Peer?>(null) }
     var online by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var pingTick by remember { mutableStateOf(0) }
     val port = Prefs.port
@@ -233,6 +234,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
                             TextButton(onClick = { go(Screen.Downloads(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_download_simple, "Downloads", addr != null, row = true) }
                             TextButton(onClick = { go(Screen.Rc(p.id)) }, Modifier.weight(1f), enabled = addr != null) { IconLabel(R.drawable.ph_monitor_play, "Remote", addr != null, row = true) }
                         }
+                        if (peers.size > 1) TextButton(onClick = { pairFrom = p }, Modifier.padding(horizontal = 8.dp), enabled = addr != null) {
+                            IconLabel(R.drawable.ph_plus_circle, "Pair with another device", addr != null, row = true)
+                        }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             DevBtn(R.drawable.ph_folder_open, "Browse", PhBlue, Color(0xFFC9C9C5), true) {
                                 // the paired device goes in the top pane, one pane by default (the phone waits in the bottom pane for "2 panes")
@@ -267,6 +271,30 @@ fun HomeScreen(go: (Screen) -> Unit) {
                     Text("Refresh")
                 }
             }
+        }
+
+        pairFrom?.let { from ->
+            AlertDialog(
+                onDismissRequest = { pairFrom = null },
+                title = { Text("Pair ${from.name} with") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Both devices will list each other. Each one can then open the other's files. Both must be online.", fontSize = 13.sp)
+                        peers.filter { it.id != from.id }.forEach { other ->
+                            TextButton(onClick = {
+                                pairFrom = null
+                                toast("Pairing ${from.name} with ${other.name}...")
+                                appScope.launch {
+                                    val err = withContext(Dispatchers.IO) { Net.pairBetween(from, other) }
+                                    toast(err ?: "${from.name} and ${other.name} now list each other")
+                                }
+                            }, Modifier.fillMaxWidth()) { Text(other.name, modifier = Modifier.fillMaxWidth()) }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { pairFrom = null }) { Text("Cancel") } },
+            )
         }
 
         val dls by RemoteDl.jobs.collectAsState()
@@ -453,6 +481,14 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 }
             }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            var introOn by remember { mutableStateOf(Prefs.allowIntro) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Let paired devices add other devices here", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("A paired device can tell this phone about another paired device, so they list each other.", fontSize = 12.sp)
+                }
+                Switch(checked = introOn, onCheckedChange = { introOn = it; Prefs.allowIntro = it })
+            }
             if (running) {
                 Text("Same Wi-Fi:", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 if (lan.isEmpty()) Text("No Wi-Fi address yet", fontSize = 13.sp)

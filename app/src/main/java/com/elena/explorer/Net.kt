@@ -102,6 +102,46 @@ object Net {
         }
     }
 
+    /** Tells [to] about [who] (their id, name, token, certificate and addresses). Returns null when accepted, else why not. */
+    private fun postPair(to: Peer, who: Peer): String? {
+        val body = org.json.JSONObject()
+            .put("id", who.id).put("n", who.name).put("t", who.token).put("f", who.fp)
+            .put("a", org.json.JSONArray(who.addrs)).toString()
+        var why = "${to.name} cannot be reached"
+        val tries = (listOfNotNull(lastGood[to.id]) + to.addrs).distinct()
+        for (hp in tries) {
+            try {
+                val (h, port) = splitHostPort(hp)
+                val url = HttpUrl.Builder().scheme("https").host(h).port(port).addPathSegments("api/pair").build()
+                val client = clientFor(to).newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+                val req = Request.Builder().url(url).header("X-Token", to.token)
+                    .post(okhttp3.RequestBody.create("application/json".toMediaTypeOrNull(), body)).build()
+                client.newCall(req).execute().use { r ->
+                    if (r.isSuccessful) return null
+                    why = when (r.code) {
+                        403 -> "${to.name} does not allow other devices to add devices (turn it on there)"
+                        404 -> "${to.name} runs an older version that cannot do this"
+                        else -> "${to.name} said no (${r.code})"
+                    }
+                    return why
+                }
+            } catch (e: Exception) {
+            }
+        }
+        return why
+    }
+
+    /** Makes [a] and [b] list each other as paired devices. Returns null on success, else a message. */
+    fun pairBetween(a: Peer, b: Peer): String? {
+        val e1 = postPair(a, b)
+        val e2 = postPair(b, a)
+        return when {
+            e1 == null && e2 == null -> null
+            e1 != null && e2 != null -> "$e1. $e2"
+            else -> e1 ?: e2
+        }
+    }
+
     fun splitHostPort(hp: String): Pair<String, Int> {
         val i = hp.lastIndexOf(':')
         if (i < 0) return Pair(hp, Prefs.port)

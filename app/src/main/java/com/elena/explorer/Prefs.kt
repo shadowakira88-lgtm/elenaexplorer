@@ -260,6 +260,13 @@ object Prefs {
             sp.edit().putBoolean("bg_only_dl", v).apply()
         }
 
+    /** A paired device may tell this device about ANOTHER paired device (so both list each other). */
+    var allowIntro: Boolean
+        get() = sp.getBoolean("allow_intro", true)
+        set(v) {
+            sp.edit().putBoolean("allow_intro", v).apply()
+        }
+
     var keypadOn: Boolean
         get() = sp.getBoolean("keypad", true)
         set(v) {

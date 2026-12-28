@@ -225,6 +225,8 @@ class FileServer(private val port: Int) {
                     val list = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
                     val id = j.getString("id")
                     if (id == Prefs.deviceId) throw SourceException("That is this phone", 400)
+                    // a paired device telling us about ANOTHER device needs the owner's permission (Settings on this phone)
+                    if (!caller.isNullOrEmpty() && caller != id && !Prefs.allowIntro) throw SourceException("This device does not accept devices added by others", 403)
                     val old = Prefs.peers.value.firstOrNull { it.id == id }
                     if (old == null) {
                         val np = Peer(id, j.optString("n", "Device"), j.getString("t"), j.getString("f"), list.take(8))
