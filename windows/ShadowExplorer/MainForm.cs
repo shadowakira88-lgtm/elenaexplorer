@@ -68,6 +68,7 @@ public sealed class MainForm : Form
         };
         bar.Controls.Add(MakeButton("Explore", (_, _) => Explore(), true));
         bar.Controls.Add(MakeButton("Add phone", (_, _) => AddPhone(), false));
+        bar.Controls.Add(MakeButton("Pair with...", async (_, _) => await PairWith(), false));
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
         bar.Controls.Add(MakeButton("My PC code (QR)", (_, _) => ShowPcCode(), false));
@@ -160,7 +161,7 @@ public sealed class MainForm : Form
         using var f = new Form
         {
             Text = "Settings",
-            ClientSize = new Size(480, 480),
+            ClientSize = new Size(480, 510),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -192,6 +193,7 @@ public sealed class MainForm : Form
             Size = new Size(440, 56),
         };
         var rcCb = new CheckBox { Text = "Allow remote control (paired phones can see and control this PC's screen)", Checked = _pc.RemoteControl, AutoSize = true, Location = new Point(16, 392) };
+        var introCb = new CheckBox { Text = "Let paired devices add other devices here", Checked = _pc.AllowIntro, AutoSize = true, Location = new Point(16, 420) };
         var save = MakeButton("Save", (_, _) =>
         {
             var n = name.Text.Trim();
@@ -200,6 +202,7 @@ public sealed class MainForm : Form
             _pc.Name = n;
             _pc.ReadOnly = ro.Checked;
             _pc.RemoteControl = rcCb.Checked;
+            _pc.AllowIntro = introCb.Checked;
             _pc.WanPublish = wanCb.Checked;
             _pc.WanPort = (int)wanPort.Value;
             var newPort = (int)port.Value;
@@ -222,10 +225,10 @@ public sealed class MainForm : Form
             f.DialogResult = DialogResult.OK;
             if (changed) MessageBox.Show("Saved. Press My PC code (QR) and scan it again on the phone.", "Shadow Explorer");
         }, true);
-        save.Location = new Point(16, 436);
+        save.Location = new Point(16, 460);
         var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
-        cancel.Location = new Point(100, 436);
-        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, save, cancel });
+        cancel.Location = new Point(100, 460);
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, save, cancel });
         f.ShowDialog(this);
     }
 
@@ -233,6 +236,7 @@ public sealed class MainForm : Form
 
     private PcServer MakeServer() => new PcServer(_pc)
     {
+        PeersChanged = () => BeginInvoke(() => { Fill(); }),
         ConfirmInstall = (file, app) =>
         {
             var tcs = new TaskCompletionSource<bool>();
@@ -488,6 +492,48 @@ public sealed class MainForm : Form
         catch (Exception e)
         {
             MessageBox.Show("Could not connect: " + e.Message + "\n\nCheck that sharing is ON on the phone and both are on the same Wi-Fi.", "Shadow Explorer");
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+        }
+    }
+
+    /// <summary>Makes the selected device and another paired device list each other.</summary>
+    private async Task PairWith()
+    {
+        var a = Selected();
+        if (a == null) return;
+        var others = PeerStore.Load().Where(x => x.Id != a.Id).ToList();
+        if (others.Count == 0)
+        {
+            MessageBox.Show("Pair at least two devices first.", "Shadow Explorer");
+            return;
+        }
+        using var f = new Form
+        {
+            Text = "Pair " + a.Name + " with", StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(420, 320),
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+        };
+        var hint = new Label { Text = "Both devices will list each other and can open each other's files. Both must be online.", Location = new Point(12, 10), Size = new Size(396, 40) };
+        var lb = new ListBox { Location = new Point(12, 56), Size = new Size(396, 200), DisplayMember = "Name" };
+        foreach (var o in others) lb.Items.Add(o);
+        lb.SelectedIndex = 0;
+        var ok = new Button { Text = "Pair", DialogResult = DialogResult.OK, Location = new Point(12, 270), Width = 100 };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(120, 270), Width = 100 };
+        f.Controls.AddRange(new Control[] { hint, lb, ok, cancel });
+        f.AcceptButton = ok;
+        f.CancelButton = cancel;
+        if (f.ShowDialog(this) != DialogResult.OK || lb.SelectedItem is not Peer b) return;
+        Cursor = Cursors.WaitCursor;
+        try
+        {
+            using var ca = new PhoneClient(a);
+            using var cb = new PhoneClient(b);
+            var e1 = await ca.Introduce(b, _pc.Id, CancellationToken.None);
+            var e2 = await cb.Introduce(a, _pc.Id, CancellationToken.None);
+            var msg = e1 == null && e2 == null ? a.Name + " and " + b.Name + " now list each other." : string.Join("\n", new[] { e1, e2 }.Where(x => x != null));
+            MessageBox.Show(msg, "Shadow Explorer");
         }
         finally
         {

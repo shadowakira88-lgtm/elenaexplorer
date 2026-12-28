@@ -26,6 +26,8 @@ public sealed class PcIdentity
     public bool ReadOnly { get; set; }
     /// <summary>Paired devices may see and control this PC's screen (off until the owner switches it on in Settings).</summary>
     public bool RemoteControl { get; set; }
+    /// <summary>A paired device may tell this PC about ANOTHER paired device, so both list each other.</summary>
+    public bool AllowIntro { get; set; } = true;
     public bool WanPublish { get; set; }
     public int WanPort { get; set; }
     public string WanSecret { get; set; } = "";
@@ -131,6 +133,9 @@ public sealed class PcServer
 
     /// <summary>Called after the exe of this program was replaced by a received one: the program must quit so the swap can finish.</summary>
     public Action? ExitRequested { get; set; }
+
+    /// <summary>Raised after a device was added by another device, so the window can refresh its list.</summary>
+    public Action? PeersChanged { get; set; }
 
     public PcServer(PcIdentity id) => _id = id;
 
@@ -457,6 +462,44 @@ public sealed class PcServer
                 case "/api/get":
                     await SendFile(req, o);
                     break;
+                case "/api/pair":
+                {
+                    if (req.Method != "POST") throw new SrvEx("Use POST", 405);
+                    if (!long.TryParse(req.H.GetValueOrDefault("content-length"), out var plen)) throw new SrvEx("Length required", 411);
+                    if (plen > 64 * 1024) throw new SrvEx("Request too large", 400);
+                    var pb = new byte[plen];
+                    var pgot = 0;
+                    while (pgot < plen)
+                    {
+                        var n = await inp.ReadAsync(pb, pgot, (int)(plen - pgot));
+                        if (n <= 0) throw new IOException("Request interrupted");
+                        pgot += n;
+                    }
+                    JsonObject pj;
+                    try { pj = JsonNode.Parse(Encoding.UTF8.GetString(pb)) as JsonObject ?? throw new SrvEx("Bad request", 400); }
+                    catch (JsonException) { throw new SrvEx("Bad request", 400); }
+                    var pid = pj["id"]?.GetValue<string>() ?? "";
+                    var ptok = pj["t"]?.GetValue<string>() ?? "";
+                    var pfp = (pj["f"]?.GetValue<string>() ?? "").ToLowerInvariant();
+                    if (pid.Length == 0 || ptok.Length == 0 || pfp.Length != 64) throw new SrvEx("That is not valid", 400);
+                    if (pid == _id.Id) throw new SrvEx("That is this PC", 400);
+                    var caller = req.H.GetValueOrDefault("x-peer", "");
+                    if (caller.Length > 0 && caller != pid && !_id.AllowIntro)
+                        throw new SrvEx("This PC does not accept devices added by others", 403);
+                    var paddrs = new List<string>();
+                    if (pj["a"] is JsonArray pa) foreach (var x in pa) { var v = x?.GetValue<string>(); if (!string.IsNullOrEmpty(v)) paddrs.Add(v); }
+                    var old = PeerStore.Load().FirstOrDefault(x => x.Id == pid);
+                    if (old == null)
+                        PeerStore.Upsert(new Peer { Id = pid, Name = (pj["n"]?.GetValue<string>() ?? "Device").Trim(), Token = ptok, Fp = pfp, Addrs = paddrs.Take(8).ToList() });
+                    else if (string.Equals(old.Fp, pfp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        old.Addrs = paddrs.Concat(old.Addrs).Distinct().Take(8).ToList();
+                        PeerStore.Upsert(old);
+                    }
+                    PeersChanged?.Invoke();
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true, ["name"] = _id.Name });
+                    break;
+                }
                 case "/api/dl-add":
                 {
                     if (req.Method != "PUT") throw new SrvEx("Use PUT", 405);

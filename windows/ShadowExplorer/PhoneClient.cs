@@ -230,6 +230,38 @@ public sealed class PhoneClient
     }
 
     /// <summary>Opens a file for reading. The caller disposes the response.</summary>
+    /// <summary>Tells this device about <paramref name="who"/>. Returns null when accepted, else why not.</summary>
+    public async Task<string?> Introduce(Peer who, string myId, CancellationToken ct)
+    {
+        try
+        {
+            var b = await Base(ct);
+            var body = new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = who.Id, ["n"] = who.Name, ["t"] = who.Token, ["f"] = who.Fp,
+                ["a"] = new System.Text.Json.Nodes.JsonArray(who.Addrs.Select(a => (System.Text.Json.Nodes.JsonNode?)System.Text.Json.Nodes.JsonValue.Create(a)).ToArray()),
+            };
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"https://{b}/api/pair");
+            req.Headers.Add("X-Token", Peer.Token);
+            req.Headers.Add("X-Peer", myId);
+            req.Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
+            using var r = await _http.SendAsync(req, cts.Token);
+            if (r.IsSuccessStatusCode) return null;
+            return (int)r.StatusCode switch
+            {
+                403 => Peer.Name + " does not allow other devices to add devices (turn it on there)",
+                404 => Peer.Name + " runs an older version that cannot do this",
+                _ => Peer.Name + " said no (" + (int)r.StatusCode + ")",
+            };
+        }
+        catch (Exception e)
+        {
+            return Peer.Name + ": " + e.Message;
+        }
+    }
+
     public Task<HttpResponseMessage> Get(string path, string? range, CancellationToken ct) =>
         Send(HttpMethod.Get, "get", new[] { ("path", path) }, null, HttpCompletionOption.ResponseHeadersRead, range, ct);
 
