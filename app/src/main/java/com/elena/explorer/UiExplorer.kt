@@ -254,6 +254,7 @@ sealed class Dlg {
     class Rename(val pane: PaneState, val e: FEntry) : Dlg()
     class NewFolder(val pane: PaneState) : Dlg()
     class Delete(val pane: PaneState, val list: List<FEntry>) : Dlg()
+    class SpecialRename2(val pane: PaneState, val sel: List<FEntry>) : Dlg()
     class SpecialRename(val pane: PaneState, val plans: List<SpecialRename.Plan>, val skipped: Int) : Dlg()
     class Conflict(
         val src: FileSource,
@@ -519,9 +520,9 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
             title = { Text("Special rename") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${d.plans.size} file(s) will be named after their folder, keeping the season/episode and the format.", fontSize = 13.sp)
+                    Text("${d.plans.size} file(s) will be named after their folder with the season and episode, subtitles included.", fontSize = 13.sp)
                     d.plans.take(3).forEach { Text(it.oldName + "\n-> " + it.newName, fontSize = 12.sp) }
-                    if (d.skipped > 0) Text("${d.skipped} other file(s) are left as they are (no season/episode, or the new name is already taken).", fontSize = 12.sp)
+                    if (d.skipped > 0) Text("${d.skipped} other file(s) are left as they are (no episode found, or the new name is already taken).", fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -543,6 +544,33 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
                 }) { Text("Rename") }
             },
             dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+        )
+        is Dlg.SpecialRename2 -> TextPrompt(
+            title = { Text("Season and first episode, like: 2 5") },
+            initial = "1 1",
+            confirmLabel = "Next",
+            numeric = false,
+            onDismiss = { dlg = null },
+            onConfirm = { txt ->
+                val nums = Regex("\\d+").findAll(txt).map { it.value.toInt() }.toList()
+                dlg = null
+                if (nums.size < 2) {
+                    toast("Type the season and the first episode, like: 2 5")
+                } else {
+                    val ps = d.pane.source
+                    appScope.launch {
+                        try {
+                            val (plans, skipped) = withContext(Dispatchers.IO) { SpecialRename.plan2(ps, d.sel, nums[0], nums[1]) }
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (plans.isEmpty()) toast("Nothing to rename: choose video files, or a folder that has videos")
+                                else dlg = Dlg.SpecialRename(d.pane, plans, skipped)
+                            }
+                        } catch (ex: Exception) {
+                            toast(ex.message ?: "Could not look in the folder")
+                        }
+                    }
+                }
+            },
         )
         is Dlg.Rename -> TextPrompt(
             title = { Text("Rename") },
@@ -1023,6 +1051,7 @@ fun PaneView(
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Move to other pane") }, onClick = { more = false; startTransfer(p.source, sel, other, true, onDlg); p.selected = emptySet() })
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Share") }, onClick = { more = false; shareFiles(shareCtx, p.source, sel) })
                         if (sel.any { it.dir }) androidx.compose.material3.DropdownMenuItem(text = { Text("Hide") }, onClick = { more = false; hideAct() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Special rename 2 (pick season and episode)") }, onClick = { more = false; onDlg(Dlg.SpecialRename2(p, sel)) })
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Select all") }, onClick = { more = false; p.selected = p.entries.map { it.path }.toSet() })
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Clear selection") }, onClick = { more = false; p.selected = emptySet() })
                     }
