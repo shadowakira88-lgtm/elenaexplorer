@@ -171,7 +171,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                             }
                         } else {
                             if (vlcPath == ee.path) VlcPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) })
-                            else VideoPane(src, ee, seek = fs, bars = bars, onBars = { bars = it }, onOther = { openFile(ctx, src, ee) }, onVlc = { vlcPath = ee.path })
+                            else VideoPane(src, ee, seek = fs, onPrev = if (idx > 0) ({ idx-- }) else null, onNext = if (idx < list.size - 1) ({ idx++ }) else null, bars = bars, onBars = { bars = it }, onOther = { openFile(ctx, src, ee) }, onVlc = { vlcPath = ee.path })
                         }
                     }
                 } else {
@@ -220,7 +220,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 }
             }
             // previous / next (not while a picture is zoomed in)
-            val arrows = barsShown && (isVideo || zoom.scale <= 1.01f)
+            val arrows = barsShown && (if (isVideo) vlcOn else zoom.scale <= 1.01f)
             if (arrows && idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { GBtn(Ic.PREV, { idx-- }, 52.dp) }
             if (arrows && idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { GBtn(Ic.NEXT, { idx++ }, 52.dp) }
 
@@ -591,7 +591,7 @@ private suspend fun subConfig(ctx: android.content.Context, src: FileSource, v: 
     }
 
 @Composable
-private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, onBars: (Boolean) -> Unit, onOther: () -> Unit, onVlc: () -> Unit) {
+private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onPrev: (() -> Unit)?, onNext: (() -> Unit)?, bars: Boolean, onBars: (Boolean) -> Unit, onOther: () -> Unit, onVlc: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(e.path) { mutableStateOf<String?>(null) }
     var subCfg by remember(e.path) { mutableStateOf(listOf<MediaItem.SubtitleConfiguration>()) }
@@ -788,12 +788,14 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
             // centre: back 10 s, play / pause, forward 10 s
             Row(
                 Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(32.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onPrev != null) GBtn(Ic.PREV, touch { onPrev() }, 42.dp) else Spacer(Modifier.size(42.dp))
                 GBtn(Ic.BACK10, touch { skip(-10_000) }, 56.dp)
                 GBtn(if (playing) Ic.PAUSE else Ic.PLAY, touch { toggle() }, 80.dp)
                 GBtn(Ic.FWD10, touch { skip(10_000) }, 56.dp)
+                if (onNext != null) GBtn(Ic.NEXT, touch { onNext() }, 42.dp) else Spacer(Modifier.size(42.dp))
             }
             // bottom: seek bar, times, audio and engine
             Column(
@@ -842,10 +844,10 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Chip("Audio", touch {
+                    Chip("Audio", modifier = Modifier.weight(1f), onClick = touch {
                         val pl = p
                         if (pl != null) {
                             val list = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
@@ -863,9 +865,8 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                             }
                         }
                     })
-                    Chip("Subtitles", touch { subDlg = 1 })
-                    Chip("VLC engine", touch { onVlc() })
-                    Chip("Stop", touch { p?.let { it.pause(); it.seekTo(0) } })
+                    Chip("Subtitles", touch { subDlg = 1 }, Modifier.weight(1f))
+                    Chip("VLC", touch { onVlc() }, Modifier.weight(1f))
                 }
             }
         }
@@ -950,18 +951,18 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
 }
 
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
+private fun Chip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     Box(
-        Modifier
+        modifier
             .clip(shape)
             .background(Color(0x66000000))
             .border(0.5.dp, Color(0x55FFFFFF), shape)
             .kpNav(onClick, shape = shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, fontSize = 13.sp) }
+    ) { Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false) }
 }
 
 /** Slide left / right with one finger = next / previous file. It only watches the touch, so other gestures keep working. */
