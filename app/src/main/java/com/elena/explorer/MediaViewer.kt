@@ -40,6 +40,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -172,20 +182,22 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
 
             // top bar
             if (barsShown) Row(
-                Modifier.fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VBtn("✕", close)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(e.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GBtn(Ic.CLOSE, close)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(e.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${idx + 1} / ${list.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
                 }
                 if (playNow) {
-                    VBtn(if (fs) "▭" else "⛶", { fs = !fs })
-                    Spacer(Modifier.width(6.dp))
+                    GBtn(if (fs) Ic.WINDOW else Ic.FULL, { fs = !fs })
+                    Spacer(Modifier.width(8.dp))
                 }
                 Box {
-                    VBtn("⋮", { menuOpen = true })
+                    GBtn(Ic.MORE, { menuOpen = true })
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(text = { Text("Open with another app") }, onClick = { menuOpen = false; openFile(ctx, src, e) })
                         DropdownMenuItem(text = { Text("Share") }, onClick = { menuOpen = false; shareFile(ctx, src, e) })
@@ -209,8 +221,8 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
             }
             // previous / next (not while a picture is zoomed in)
             val arrows = barsShown && (isVideo || zoom.scale <= 1.01f)
-            if (arrows && idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
-            if (arrows && idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { VBtn("▶", { idx++ }, big = true) }
+            if (arrows && idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { GBtn(Ic.PREV, { idx-- }, 52.dp) }
+            if (arrows && idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { GBtn(Ic.NEXT, { idx++ }, 52.dp) }
 
             if (!isVideo) {
                 Row(
@@ -271,6 +283,98 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
             },
             dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+internal enum class Ic { PLAY, PAUSE, BACK10, FWD10, CLOSE, MORE, FULL, WINDOW, PREV, NEXT }
+
+/** Round glass button with a drawn icon (no emoji glyphs). */
+@Composable
+internal fun GBtn(ic: Ic, onClick: () -> Unit, size: Dp = 46.dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color(0x66000000))
+            .border(0.5.dp, Color(0x40FFFFFF), CircleShape)
+            .kpNav(onClick, shape = CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size * 0.46f)) { drawIc(ic) }
+        if (ic == Ic.BACK10 || ic == Ic.FWD10) Text("10", color = Color.White, fontSize = (size.value * 0.19f).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    }
+}
+
+private fun DrawScope.drawIc(ic: Ic) {
+    val w = size.width
+    val white = Color.White
+    val sw = w * 0.1f
+    val st = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    when (ic) {
+        Ic.PLAY -> {
+            val pth = Path().apply {
+                moveTo(w * 0.26f, w * 0.12f); lineTo(w * 0.92f, w * 0.5f); lineTo(w * 0.26f, w * 0.88f); close()
+            }
+            drawPath(pth, white)
+            drawPath(pth, white, style = Stroke(w * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        Ic.PAUSE -> {
+            val r = androidx.compose.ui.geometry.CornerRadius(w * 0.07f)
+            drawRoundRect(white, Offset(w * 0.17f, w * 0.1f), Size(w * 0.24f, w * 0.8f), r)
+            drawRoundRect(white, Offset(w * 0.59f, w * 0.1f), Size(w * 0.24f, w * 0.8f), r)
+        }
+        Ic.FWD10, Ic.BACK10 -> {
+            val flip = ic == Ic.BACK10
+            scale(if (flip) -1f else 1f, 1f) {
+                val c = Offset(w / 2f, w / 2f)
+                val rad = w * 0.44f
+                drawArc(white, -60f, 300f, false, Offset(c.x - rad, c.y - rad), Size(rad * 2, rad * 2), style = st)
+                val th = Math.toRadians(240.0)
+                val px = c.x + rad * Math.cos(th).toFloat()
+                val py = c.y + rad * Math.sin(th).toFloat()
+                // direction of travel (clockwise) at the end of the arc
+                val tx = (-Math.sin(th)).toFloat()
+                val ty = Math.cos(th).toFloat()
+                val len = w * 0.3f
+                for (a in doubleArrayOf(0.55, -0.55)) {
+                    val bx = -tx * Math.cos(a).toFloat() + ty * Math.sin(a).toFloat()
+                    val by = -ty * Math.cos(a).toFloat() - tx * Math.sin(a).toFloat()
+                    drawLine(white, Offset(px, py), Offset(px + bx * len, py + by * len), sw, StrokeCap.Round)
+                }
+            }
+        }
+        Ic.CLOSE -> {
+            drawLine(white, Offset(w * 0.16f, w * 0.16f), Offset(w * 0.84f, w * 0.84f), sw, StrokeCap.Round)
+            drawLine(white, Offset(w * 0.84f, w * 0.16f), Offset(w * 0.16f, w * 0.84f), sw, StrokeCap.Round)
+        }
+        Ic.MORE -> for (i in 0..2) drawCircle(white, w * 0.085f, Offset(w / 2f, w * (0.2f + 0.3f * i)))
+        Ic.FULL, Ic.WINDOW -> {
+            val a = w * 0.1f
+            val b = w * 0.36f
+            val inward = ic == Ic.WINDOW
+            fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+                // an L shaped bracket in one corner; for WINDOW the brackets sit closer to the middle
+                val ox = if (inward) dx * (w * 0.2f) else 0f
+                val oy = if (inward) dy * (w * 0.2f) else 0f
+                val cx = x + ox
+                val cy = y + oy
+                drawLine(white, Offset(cx, cy), Offset(cx + dx * -(b - a), cy), sw, StrokeCap.Round)
+                drawLine(white, Offset(cx, cy), Offset(cx, cy + dy * -(b - a)), sw, StrokeCap.Round)
+            }
+            corner(w - a, w - a, 1f, 1f)
+            corner(a, w - a, -1f, 1f)
+            corner(a, a, -1f, -1f)
+            corner(w - a, a, 1f, -1f)
+        }
+        Ic.PREV -> {
+            val pth = Path().apply { moveTo(w * 0.65f, w * 0.14f); lineTo(w * 0.3f, w * 0.5f); lineTo(w * 0.65f, w * 0.86f) }
+            drawPath(pth, white, style = st)
+        }
+        Ic.NEXT -> {
+            val pth = Path().apply { moveTo(w * 0.35f, w * 0.14f); lineTo(w * 0.7f, w * 0.5f); lineTo(w * 0.35f, w * 0.86f) }
+            drawPath(pth, white, style = st)
+        }
     }
 }
 
@@ -596,6 +700,8 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
             onBars(false)
         }
     }
+    val barsRef by androidx.compose.runtime.rememberUpdatedState(bars)
+    val onBarsRef by androidx.compose.runtime.rememberUpdatedState(onBars)
     fun touch(f: () -> Unit): () -> Unit = { tick++; f() }
     fun skip(ms: Long) {
         p?.let { it.seekTo((it.currentPosition + ms).coerceIn(0L, if (it.duration > 0) it.duration else Long.MAX_VALUE)) }
@@ -607,7 +713,7 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
     Box(
         Modifier.fillMaxSize().pointerInput(p) {
             detectTapGestures(
-                onTap = { onBars(!bars) },
+                onTap = { onBarsRef(!barsRef) },
                 onDoubleTap = { o ->
                     tick++
                     when {
@@ -682,12 +788,12 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
             // centre: back 10 s, play / pause, forward 10 s
             Row(
                 Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(32.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                VBtn("−10", touch { skip(-10_000) })
-                VBtn(if (playing) "⏸" else "▶", touch { toggle() }, big = true)
-                VBtn("+10", touch { skip(10_000) })
+                GBtn(Ic.BACK10, touch { skip(-10_000) }, 56.dp)
+                GBtn(if (playing) Ic.PAUSE else Ic.PLAY, touch { toggle() }, 80.dp)
+                GBtn(Ic.FWD10, touch { skip(10_000) }, 56.dp)
             }
             // bottom: seek bar, times, audio and engine
             Column(
