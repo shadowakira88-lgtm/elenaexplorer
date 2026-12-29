@@ -233,7 +233,7 @@ fun VlcPane(
         for (f in all.filter { sameName(e, it) }) {
             try {
                 val c = subConfig(ctx, src, e, f, false)
-                m.addSlave(Media.Slave.Type.Subtitle, c.uri, true)
+                m.addSlave(org.videolan.libvlc.interfaces.IMedia.Slave.Type.Subtitle, c.uri, true)
             } catch (ex: kotlinx.coroutines.CancellationException) {
                 throw ex
             } catch (ex: Exception) {
@@ -365,7 +365,7 @@ fun VlcPane(
                 vscope.launch {
                     try {
                         val c = subConfig(ctx, src, e, f, true)
-                        m0.addSlave(Media.Slave.Type.Subtitle, c.uri, true)
+                        m0.addSlave(org.videolan.libvlc.interfaces.IMedia.Slave.Type.Subtitle, c.uri, true)
                         toast("Subtitles: " + f.name)
                     } catch (ex: kotlinx.coroutines.CancellationException) {
                         throw ex
