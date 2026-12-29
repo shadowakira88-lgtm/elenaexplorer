@@ -142,6 +142,12 @@ class PaneState(initial: FileSource) {
     private var gen = 0
     private var job: Job? = null
 
+    /** Where each folder was scrolled to (first visible row and its offset), so Back returns to the same place. */
+    val scrollMem = HashMap<String, Pair<Int, Int>>()
+
+    /** The folder we just left with Up: shown in view when nothing was remembered for the parent. */
+    var cameFrom: String? = null
+
     /** Set when this folder was opened from a favourite: Back/Up from it returns to the storage list. */
     var favRoot: String? = null
 
@@ -209,6 +215,7 @@ class PaneState(initial: FileSource) {
 
     fun up() {
         val p = path ?: return
+        cameFrom = p
         if (favRoot != null && p == favRoot) {
             go(null)
             return
@@ -899,6 +906,21 @@ fun PaneView(
     val listState = rememberLazyListState()
     val sorted = remember(p.entries, sortBy) { sortEntries(p.entries, sortBy) }
     val showCursor = isActive && keyUsed
+    // A folder opens at its top; going back returns to where the list was scrolled to.
+    LaunchedEffect(p.path, p.source.id) {
+        val key = p.source.id + "|" + p.path
+        val saved = p.scrollMem[key]
+        if (saved != null) {
+            listState.scrollToItem(saved.first, saved.second)
+        } else {
+            val from = p.cameFrom
+            val i = if (from != null) sorted.indexOfFirst { it.path == from } else -1
+            listState.scrollToItem(if (i > 0) maxOf(0, i - 1) else 0)
+        }
+        p.cameFrom = null
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { p.scrollMem[key] = it }
+    }
     LaunchedEffect(p.cursor, p.path, showCursor) {
         val count = if (p.path == null) p.roots.size + favs.size else sorted.size
         if (showCursor && count > 0) {
