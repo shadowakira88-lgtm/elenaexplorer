@@ -74,6 +74,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -431,10 +434,64 @@ private fun fmtTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
 }
 
+private val SUB_EXT = setOf("srt", "vtt", "ass", "ssa")
+
+private fun subMime(n: String) = when (n.substringAfterLast('.').lowercase()) {
+    "vtt" -> MimeTypes.TEXT_VTT
+    "ass", "ssa" -> MimeTypes.TEXT_SSA
+    else -> MimeTypes.APPLICATION_SUBRIP
+}
+
+/** Subtitle files that sit in the same folder as the video. */
+private suspend fun folderSubs(src: FileSource, e: FEntry): List<FEntry> = withContext(Dispatchers.IO) {
+    try {
+        val dir = e.path.substringBeforeLast('/', "")
+        src.list(if (dir.isEmpty()) "/" else dir)
+            .filter { !it.dir && it.name.substringAfterLast('.', "").lowercase() in SUB_EXT }
+            .sortedBy { it.name.lowercase() }
+    } catch (ex: kotlinx.coroutines.CancellationException) {
+        throw ex
+    } catch (ex: Exception) {
+        emptyList()
+    }
+}
+
+/** A subtitle with the same name as the video: "Film.srt", "Film.eng.srt", "Film.eng.1.srt". */
+private fun sameName(v: FEntry, s: FEntry): Boolean {
+    val b = v.name.substringBeforeLast('.').lowercase()
+    val n = s.name.substringBeforeLast('.').lowercase()
+    return n == b || n.startsWith("$b.")
+}
+
+private suspend fun subConfig(ctx: android.content.Context, src: FileSource, v: FEntry, s: FEntry, pick: Boolean): MediaItem.SubtitleConfiguration =
+    withContext(Dispatchers.IO) {
+        val ext = s.name.substringAfterLast('.', "srt").lowercase()
+        val uri = if (src.id == "local") Uri.fromFile(File(s.path)) else {
+            val dir = File(ctx.cacheDir, "subs").also { it.mkdirs() }
+            val f = File(dir, "s" + s.path.hashCode() + "_" + s.mtime + "." + ext)
+            if (!f.exists() || f.length() != s.size) src.openRead(s.path).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            Uri.fromFile(f)
+        }
+        val b = v.name.substringBeforeLast('.')
+        val rest = s.name.substringBeforeLast('.').let { if (it.length > b.length) it.substring(b.length).trim('.', ' ', '_', '-') else "" }
+        MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(subMime(s.name))
+            .setLabel(if (rest.isNotEmpty()) rest else s.name)
+            .setLanguage(rest.substringBefore('.').takeIf { it.length in 2..3 })
+            .setSelectionFlags(if (pick) C.SELECTION_FLAG_DEFAULT else 0)
+            .build()
+    }
+
 @Composable
 private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, onBars: (Boolean) -> Unit, onOther: () -> Unit, onVlc: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(e.path) { mutableStateOf<String?>(null) }
+    var subCfg by remember(e.path) { mutableStateOf(listOf<MediaItem.SubtitleConfiguration>()) }
+    var baseUri by remember(e.path) { mutableStateOf<Uri?>(null) }
+    var folderList by remember(e.path) { mutableStateOf(listOf<FEntry>()) }
+    var cueText by remember(e.path) { mutableStateOf("") }
+    var subDlg by remember(e.path) { mutableStateOf(0) } // 0 closed, 1 tracks, 2 files in the folder
+    val vscope = androidx.compose.runtime.rememberCoroutineScope()
     val player by produceState<ExoPlayer?>(null, e.path) {
         var made: ExoPlayer? = null
         try {
@@ -462,7 +519,17 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                 .build()
             val p = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(factory).setLoadControl(lc).build()
             made = p
-            p.setMediaItem(MediaItem.fromUri(uri), Cast.takeStart(e.path))
+            baseUri = uri
+            // subtitles with the same name as the video are loaded by themselves
+            val all = folderSubs(src, e)
+            folderList = all
+            val auto = all.filter { sameName(e, it) }
+            val cfgs = ArrayList<MediaItem.SubtitleConfiguration>()
+            for ((i, a) in auto.withIndex()) {
+                try { cfgs.add(subConfig(ctx, src, e, a, i == 0)) } catch (ex: kotlinx.coroutines.CancellationException) { throw ex } catch (ex: Exception) { }
+            }
+            subCfg = cfgs
+            p.setMediaItem(MediaItem.Builder().setUri(uri).setSubtitleConfigurations(cfgs).build(), Cast.takeStart(e.path))
             p.prepare()
             p.playWhenReady = true
             value = p
@@ -496,6 +563,10 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                 if (v.width > 0 && v.height > 0) ratio = v.width * v.pixelWidthHeightRatio / v.height
             }
 
+            override fun onCues(c: CueGroup) {
+                cueText = c.cues.mapNotNull { it.text?.toString() }.joinToString("\n")
+            }
+
             override fun onPlayerError(er: PlaybackException) {
                 val net = er.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     er.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
@@ -513,9 +584,11 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
     }
 
     var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(bars, playing, tick) {
-        if (bars && playing) {
-            delay(3500)
+    val navCur = KNav.current
+    LaunchedEffect(navCur) { tick++ }
+    LaunchedEffect(bars, playing, tick, subDlg) {
+        if (bars && playing && subDlg == 0) {
+            delay(if (KNav.active) 7000 else 3500)
             onBars(false)
         }
     }
@@ -569,6 +642,27 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                 modifier = Modifier.aspectRatio(ratio),
             )
         }
+        if (cueText.isNotEmpty()) {
+            Text(
+                cueText, color = Color.White, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = if (bars) 130.dp else 28.dp)
+                    .background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        // with the controls hidden, any keypad key shows them again (Left / Right also skip, OK pauses)
+        if (!bars) Box(
+            Modifier.fillMaxSize().kpNav(
+                { tick++; onBars(true); toggle() },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                onDir = { d ->
+                    tick++
+                    onBars(true)
+                    if (d == 2) skip(-10_000) else if (d == 3) skip(10_000)
+                    true
+                },
+                onCur = { if (it) onBars(true) },
+            ),
+        )
         swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) }
         val er = error
         if (er != null) {
@@ -659,10 +753,88 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                             }
                         }
                     })
+                    Chip("Subtitles", touch { subDlg = 1 })
                     Chip("VLC engine", touch { onVlc() })
                     Chip("Stop", touch { p?.let { it.pause(); it.seekTo(0) } })
                 }
             }
+        }
+    }
+
+    if (subDlg != 0) {
+        val pl = p
+        if (subDlg == 1) {
+            val texts = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
+            if (pl != null) for (g in pl.currentTracks.groups) if (g.type == C.TRACK_TYPE_TEXT) for (i in 0 until g.length) texts.add(g to i)
+            val off = pl?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
+            AlertDialog(
+                onDismissRequest = { subDlg = 0 },
+                title = { Text("Subtitles") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        TextButton(onClick = {
+                            pl?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+                            subDlg = 0
+                            toast("Subtitles off")
+                        }, Modifier.fillMaxWidth()) { Text((if (off) "✓ " else "") + "Off", Modifier.fillMaxWidth()) }
+                        texts.forEachIndexed { n, (g, i) ->
+                            val f = g.getTrackFormat(i)
+                            val name = f.label ?: f.language ?: ("Track " + (n + 1))
+                            val sel = !off && g.isTrackSelected(i)
+                            TextButton(onClick = {
+                                pl?.let {
+                                    it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                        .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                                }
+                                subDlg = 0
+                                toast("Subtitles: $name")
+                            }, Modifier.fillMaxWidth()) { Text((if (sel) "✓ " else "") + name, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        if (texts.isEmpty()) Text("No subtitles found with this video", fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                        TextButton(onClick = { subDlg = 2 }, Modifier.fillMaxWidth()) { Text("Add a subtitle file from this folder...", Modifier.fillMaxWidth()) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { subDlg = 0 }) { Text("Close") } },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { subDlg = 1 },
+                title = { Text("Subtitle files in this folder") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (folderList.isEmpty()) Text("No .srt, .vtt or .ass files here", fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                        folderList.forEach { f ->
+                            TextButton(onClick = {
+                                subDlg = 0
+                                vscope.launch {
+                                    try {
+                                        val c = subConfig(ctx, src, e, f, true)
+                                        val all = subCfg.map { it.buildUpon().setSelectionFlags(0).build() } + c
+                                        subCfg = all
+                                        val pl2 = p
+                                        val u = baseUri
+                                        if (pl2 != null && u != null) {
+                                            val at = pl2.currentPosition
+                                            val was = pl2.playWhenReady
+                                            pl2.trackSelectionParameters = pl2.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                                            pl2.setMediaItem(MediaItem.Builder().setUri(u).setSubtitleConfigurations(all).build(), at)
+                                            pl2.prepare()
+                                            pl2.playWhenReady = was
+                                            toast("Subtitles: " + f.name)
+                                        }
+                                    } catch (ex: kotlinx.coroutines.CancellationException) {
+                                        throw ex
+                                    } catch (ex: Exception) {
+                                        toast("Cannot load this subtitle: " + (ex.message ?: ""))
+                                    }
+                                }
+                            }, Modifier.fillMaxWidth()) { Text(f.name, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { subDlg = 1 }) { Text("Back") } },
+            )
         }
     }
 }
