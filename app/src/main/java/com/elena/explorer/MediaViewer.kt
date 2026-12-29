@@ -130,7 +130,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
     var menuOpen by remember { mutableStateOf(false) }
     val playNow = isVideo && mode
     val vlcOn = vlcPath == e.path
-    val barsShown = !(isVideo && playNow && !vlcOn && !bars)
+    val barsShown = !(isVideo && playNow && !bars)
     val canSwipe = if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f
     val canRef = androidx.compose.runtime.rememberUpdatedState(canSwipe)
     val want = playNow && fs
@@ -170,7 +170,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                                 fs = true
                             }
                         } else {
-                            if (vlcPath == ee.path) VlcPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) })
+                            if (vlcPath == ee.path) VlcPane(src, ee, seek = fs, bars = bars, onBars = { bars = it }, onPrev = if (idx > 0) ({ idx-- }) else null, onNext = if (idx < list.size - 1) ({ idx++ }) else null, onExo = { vlcPath = null }, onOther = { openFile(ctx, src, ee) })
                             else VideoPane(src, ee, seek = fs, onPrev = if (idx > 0) ({ idx-- }) else null, onNext = if (idx < list.size - 1) ({ idx++ }) else null, bars = bars, onBars = { bars = it }, onOther = { openFile(ctx, src, ee) }, onVlc = { vlcPath = ee.path })
                         }
                     }
@@ -220,7 +220,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 }
             }
             // previous / next (not while a picture is zoomed in)
-            val arrows = barsShown && (if (isVideo) vlcOn else zoom.scale <= 1.01f)
+            val arrows = barsShown && !isVideo && zoom.scale <= 1.01f
             if (arrows && idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { GBtn(Ic.PREV, { idx-- }, 52.dp) }
             if (arrows && idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { GBtn(Ic.NEXT, { idx++ }, 52.dp) }
 
@@ -551,7 +551,7 @@ private fun subMime(n: String) = when (n.substringAfterLast('.').lowercase()) {
 }
 
 /** Subtitle files that sit in the same folder as the video. */
-private suspend fun folderSubs(src: FileSource, e: FEntry): List<FEntry> = withContext(Dispatchers.IO) {
+internal suspend fun folderSubs(src: FileSource, e: FEntry): List<FEntry> = withContext(Dispatchers.IO) {
     try {
         val dir = e.path.substringBeforeLast('/', "")
         src.list(if (dir.isEmpty()) "/" else dir)
@@ -565,13 +565,13 @@ private suspend fun folderSubs(src: FileSource, e: FEntry): List<FEntry> = withC
 }
 
 /** A subtitle with the same name as the video: "Film.srt", "Film.eng.srt", "Film.eng.1.srt". */
-private fun sameName(v: FEntry, s: FEntry): Boolean {
+internal fun sameName(v: FEntry, s: FEntry): Boolean {
     val b = v.name.substringBeforeLast('.').lowercase()
     val n = s.name.substringBeforeLast('.').lowercase()
     return n == b || n.startsWith("$b.")
 }
 
-private suspend fun subConfig(ctx: android.content.Context, src: FileSource, v: FEntry, s: FEntry, pick: Boolean): MediaItem.SubtitleConfiguration =
+internal suspend fun subConfig(ctx: android.content.Context, src: FileSource, v: FEntry, s: FEntry, pick: Boolean): MediaItem.SubtitleConfiguration =
     withContext(Dispatchers.IO) {
         val ext = s.name.substringAfterLast('.', "srt").lowercase()
         val uri = if (src.id == "local") Uri.fromFile(File(s.path)) else {
@@ -598,6 +598,7 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onPrev: (() -> 
     var baseUri by remember(e.path) { mutableStateOf<Uri?>(null) }
     var folderList by remember(e.path) { mutableStateOf(listOf<FEntry>()) }
     var cueText by remember(e.path) { mutableStateOf("") }
+    var audioDlg by remember(e.path) { mutableStateOf(false) }
     var subDlg by remember(e.path) { mutableStateOf(0) } // 0 closed, 1 tracks, 2 files in the folder
     val vscope = androidx.compose.runtime.rememberCoroutineScope()
     val player by produceState<ExoPlayer?>(null, e.path) {
@@ -694,8 +695,8 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onPrev: (() -> 
     var tick by remember { mutableStateOf(0) }
     val navCur = KNav.current
     LaunchedEffect(navCur) { tick++ }
-    LaunchedEffect(bars, playing, tick, subDlg) {
-        if (bars && playing && subDlg == 0) {
+    LaunchedEffect(bars, playing, tick, subDlg, audioDlg) {
+        if (bars && playing && subDlg == 0 && !audioDlg) {
             delay(if (KNav.active) 7000 else 3500)
             onBars(false)
         }
@@ -847,29 +848,33 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onPrev: (() -> 
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Chip("Audio", modifier = Modifier.weight(1f), onClick = touch {
-                        val pl = p
-                        if (pl != null) {
-                            val list = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
-                            for (g in pl.currentTracks.groups) if (g.type == androidx.media3.common.C.TRACK_TYPE_AUDIO) for (i in 0 until g.length) list.add(g to i)
-                            if (list.size <= 1) {
-                                toast(if (list.isEmpty()) "No audio track, trying the VLC engine" else "Only 1 audio track, trying the VLC engine")
-                                onVlc()
-                            } else {
-                                val cur = list.indexOfFirst { it.first.isTrackSelected(it.second) }
-                                val n = list[(cur + 1) % list.size]
-                                pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(n.first.mediaTrackGroup, n.second)).build()
-                                val f = n.first.getTrackFormat(n.second)
-                                toast("Audio ${list.indexOf(n) + 1}/${list.size}: " + (f.label ?: f.language ?: "track"))
-                            }
-                        }
-                    })
+                    Chip("Audio", touch { audioDlg = true }, Modifier.weight(1f))
                     Chip("Subtitles", touch { subDlg = 1 }, Modifier.weight(1f))
                     Chip("VLC", touch { onVlc() }, Modifier.weight(1f))
                 }
             }
         }
+    }
+
+    if (audioDlg) {
+        val pl = p
+        val aud = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
+        if (pl != null) for (g in pl.currentTracks.groups) if (g.type == C.TRACK_TYPE_AUDIO) for (i in 0 until g.length) aud.add(g to i)
+        PickDialog(
+            "Audio track",
+            aud.mapIndexed { n, (g, i) ->
+                val f = g.getTrackFormat(i)
+                ((f.label ?: f.language ?: "Track ${n + 1}") + (if (f.channelCount > 0) " · ${f.channelCount} ch" else "")) to g.isTrackSelected(i)
+            },
+            "No audio track information for this video",
+            onPick = { n ->
+                val (g, i) = aud[n]
+                pl?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, i)).build() }
+                audioDlg = false
+                toast("Audio track ${n + 1}/${aud.size}")
+            },
+            onClose = { audioDlg = false },
+        )
     }
 
     if (subDlg != 0) {
@@ -950,8 +955,98 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onPrev: (() -> 
     }
 }
 
+/** A short list to pick from; the current one is ticked. */
 @Composable
-private fun Chip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PickDialog(title: String, rows: List<Pair<String, Boolean>>, empty: String, onPick: (Int) -> Unit, onClose: () -> Unit, extra: (@Composable () -> Unit)? = null) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (rows.isEmpty()) Text(empty, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                rows.forEachIndexed { n, (name, sel) ->
+                    TextButton(onClick = { onPick(n) }, Modifier.fillMaxWidth()) {
+                        Text((if (sel) "✓ " else "") + name, Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                extra?.invoke()
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+/** The on-screen controls (centre buttons, seek bar, times and a row of chips) shared by the VLC engine. */
+@Composable
+internal fun BoxScope.PlayerControls(
+    playing: Boolean, pos: Long, dur: Long,
+    onToggle: () -> Unit, onSkip: (Long) -> Unit, onSeekFrac: (Float) -> Unit,
+    onPrev: (() -> Unit)?, onNext: (() -> Unit)?, touched: () -> Unit,
+    chips: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    fun t(f: () -> Unit): () -> Unit = { touched(); f() }
+    Row(
+        Modifier.align(Alignment.Center),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onPrev != null) GBtn(Ic.PREV, t { onPrev() }, 42.dp) else Spacer(Modifier.size(42.dp))
+        GBtn(Ic.BACK10, t { onSkip(-10_000) }, 56.dp)
+        GBtn(if (playing) Ic.PAUSE else Ic.PLAY, t { onToggle() }, 80.dp)
+        GBtn(Ic.FWD10, t { onSkip(10_000) }, 56.dp)
+        if (onNext != null) GBtn(Ic.NEXT, t { onNext() }, 42.dp) else Spacer(Modifier.size(42.dp))
+    }
+    Column(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .size(30.dp)
+                .kpNav(
+                    t { onToggle() },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                    onDir = { d ->
+                        if (d == 2 || d == 3) {
+                            touched()
+                            onSkip(if (d == 2) -10_000L else 10_000L)
+                            true
+                        } else false
+                    },
+                )
+                .pointerInput(Unit) {
+                    detectTapGestures { o -> touched(); onSeekFrac(o.x / size.width) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { ch, _ -> touched(); onSeekFrac((ch.position.x / size.width).coerceIn(0f, 1f)) }
+                }
+                .drawBehind {
+                    val h = 4.dp.toPx()
+                    val y = (size.height - h) / 2f
+                    drawRect(Color(0x44FFFFFF), Offset(0f, y), Size(size.width, h))
+                    val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+                    drawRect(PhGreen, Offset(0f, y), Size(size.width * f, h))
+                    drawCircle(Color.White, 7.dp.toPx(), Offset(size.width * f, size.height / 2f))
+                },
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(fmtTime(pos), color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text(fmtTime(dur), color = Color(0xFFB8C4D6), fontSize = 12.sp)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = chips,
+        )
+    }
+}
+
+@Composable
+internal fun Chip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     Box(
         modifier

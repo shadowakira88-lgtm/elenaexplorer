@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -128,7 +130,10 @@ private fun vfmt(ms: Long): String {
 
 /** VLC engine: plays .mov/ProRes, HEVC 10-bit, DTS/TrueHD, AVI with several audio tracks… */
 @Composable
-fun VlcPane(src: FileSource, e: FEntry, seek: Boolean = true, onOther: () -> Unit) {
+fun VlcPane(
+    src: FileSource, e: FEntry, seek: Boolean = true, bars: Boolean = true, onBars: (Boolean) -> Unit = {},
+    onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null, onExo: () -> Unit = {}, onOther: () -> Unit,
+) {
     val ctx = LocalContext.current
     var mp by remember(e.path) { mutableStateOf<MediaPlayer?>(null) }
     var error by remember(e.path) { mutableStateOf<String?>(null) }
@@ -138,6 +143,12 @@ fun VlcPane(src: FileSource, e: FEntry, seek: Boolean = true, onOther: () -> Uni
     var playing by remember { mutableStateOf(true) }
     var swipe by remember { mutableStateOf<String?>(null) }
     val layout = remember(e.path) { android.view.TextureView(ctx) }
+    var tick by remember { mutableStateOf(0) }
+    var dlg by remember(e.path) { mutableStateOf(0) } // 1 audio, 2 subtitles, 3 subtitle files
+    var folderList by remember(e.path) { mutableStateOf(listOf<FEntry>()) }
+    val vscope = androidx.compose.runtime.rememberCoroutineScope()
+    val barsRef by androidx.compose.runtime.rememberUpdatedState(bars)
+    val onBarsRef by androidx.compose.runtime.rememberUpdatedState(onBars)
 
     DisposableEffect(e.path) {
         var lib: LibVLC? = null
@@ -214,113 +225,156 @@ fun VlcPane(src: FileSource, e: FEntry, seek: Boolean = true, onOther: () -> Uni
         }
     }
 
+    // subtitle files with the same name as the video are added by themselves
+    LaunchedEffect(mp) {
+        val m = mp ?: return@LaunchedEffect
+        val all = folderSubs(src, e)
+        folderList = all
+        for (f in all.filter { sameName(e, it) }) {
+            try {
+                val c = subConfig(ctx, src, e, f, false)
+                m.addSlave(Media.Slave.Type.Subtitle, c.uri, true)
+            } catch (ex: kotlinx.coroutines.CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+            }
+        }
+    }
+
     fun seekTo(t: Long) {
         mp?.let { it.setTime(t.coerceIn(0, if (it.length > 0) it.length else Long.MAX_VALUE)) }
     }
 
-    fun cycleAudio() {
-        val m = mp ?: return
-        val tr = (m.audioTracks ?: emptyArray()).filter { it.id != -1 }
-        if (tr.isEmpty()) {
-            toast("No audio tracks")
-            return
-        }
-        val i = tr.indexOfFirst { it.id == m.audioTrack }
-        val n = tr[(i + 1) % tr.size]
-        m.setAudioTrack(n.id)
-        toast("Audio ${tr.indexOf(n) + 1}/${tr.size}: ${n.name}")
+    fun toggle() {
+        mp?.let { m -> if (m.isPlaying) m.pause() else m.play() }
     }
 
-    fun cycleSub() {
-        val m = mp ?: return
-        val tr = m.spuTracks ?: emptyArray()
-        if (tr.isEmpty()) {
-            toast("No subtitles in this video")
-            return
+    val navCur = KNav.current
+    LaunchedEffect(navCur) { tick++ }
+    LaunchedEffect(bars, playing, tick, dlg) {
+        if (bars && playing && dlg == 0) {
+            delay(if (KNav.active) 7000 else 3500)
+            onBars(false)
         }
-        val i = tr.indexOfFirst { it.id == m.spuTrack }
-        val n = tr[(i + 1) % tr.size]
-        m.setSpuTrack(n.id)
-        toast("Subtitles: ${n.name}")
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().pointerInput(mp) {
-                detectTapGestures { mp?.let { m -> if (m.isPlaying) m.pause() else m.play() } }
-            }.pointerInput(mp, seek) {
-                if (!seek) return@pointerInput
-                var total = 0f
-                var base = 0L
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        total = 0f
-                        base = mp?.time ?: 0L
-                    },
-                    onDragEnd = {
-                        val delta = (total / size.width * 120_000f).toLong()
-                        seekTo(base + delta)
-                        swipe = null
-                    },
-                    onDragCancel = { swipe = null },
-                ) { _, dx ->
-                    total += dx
+    Box(
+        Modifier.fillMaxSize().pointerInput(mp) {
+            detectTapGestures(
+                onTap = { onBarsRef(!barsRef) },
+                onDoubleTap = { o ->
+                    tick++
+                    when {
+                        o.x < size.width / 3f -> seekTo((mp?.time ?: 0L) - 10_000)
+                        o.x > size.width * 2f / 3f -> seekTo((mp?.time ?: 0L) + 10_000)
+                        else -> toggle()
+                    }
+                },
+            )
+        }.pointerInput(mp, seek) {
+            if (!seek) return@pointerInput
+            var total = 0f
+            var base = 0L
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    total = 0f
+                    base = mp?.time ?: 0L
+                },
+                onDragEnd = {
                     val delta = (total / size.width * 120_000f).toLong()
-                    swipe = (if (delta >= 0) "+" else "-") + vfmt(Math.abs(delta)) + "  >  " + vfmt((base + delta).coerceAtLeast(0))
+                    seekTo(base + delta)
+                    swipe = null
+                },
+                onDragCancel = { swipe = null },
+            ) { _, dx ->
+                total += dx
+                val delta = (total / size.width * 120_000f).toLong()
+                swipe = (if (delta >= 0) "+" else "-") + vfmt(Math.abs(delta)) + "  >  " + vfmt((base + delta).coerceAtLeast(0))
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
+        swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) }
+        val er = error
+        if (er != null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Text(er, color = Color.White, fontSize = 14.sp)
+                Box(Modifier.padding(top = 12.dp)) { androidx.compose.material3.TextButton(onClick = onOther) { Text("Open with another app") } }
+            }
+        } else if (status.isNotEmpty()) {
+            Text(status, color = Color(0xFFB8C4D6))
+        }
+        // with the controls hidden, any keypad key shows them again
+        if (!bars) Box(
+            Modifier.fillMaxSize().kpNav(
+                { tick++; onBars(true); toggle() },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                onDir = { d ->
+                    tick++
+                    onBars(true)
+                    if (d == 2) seekTo((mp?.time ?: 0L) - 10_000) else if (d == 3) seekTo((mp?.time ?: 0L) + 10_000)
+                    true
+                },
+                onCur = { if (it) onBars(true) },
+            ),
+        )
+        if (bars && er == null) {
+            PlayerControls(
+                playing = playing, pos = pos, dur = dur,
+                onToggle = { toggle() },
+                onSkip = { seekTo((mp?.time ?: 0L) + it) },
+                onSeekFrac = { f -> if (dur > 0) seekTo((dur * f).toLong()) },
+                onPrev = onPrev, onNext = onNext, touched = { tick++ },
+            ) {
+                Chip("Audio", { tick++; dlg = 1 }, Modifier.weight(1f))
+                Chip("Subtitles", { tick++; dlg = 2 }, Modifier.weight(1f))
+                Chip("Normal engine", { onExo() }, Modifier.weight(1f))
+            }
+        }
+    }
+
+    val m0 = mp
+    if (dlg == 1 && m0 != null) {
+        val tr = (m0.audioTracks ?: emptyArray()).filter { it.id != -1 }
+        PickDialog(
+            "Audio track",
+            tr.map { it.name to (it.id == m0.audioTrack) },
+            "No audio track information for this video",
+            onPick = { n -> m0.setAudioTrack(tr[n].id); dlg = 0; toast("Audio: " + tr[n].name) },
+            onClose = { dlg = 0 },
+        )
+    } else if (dlg == 2 && m0 != null) {
+        val tr = m0.spuTracks ?: emptyArray()
+        PickDialog(
+            "Subtitles",
+            tr.map { (if (it.id == -1) "Off" else it.name) to (it.id == m0.spuTrack) },
+            "No subtitles found with this video",
+            onPick = { n -> m0.setSpuTrack(tr[n].id); dlg = 0; toast("Subtitles: " + (if (tr[n].id == -1) "off" else tr[n].name)) },
+            onClose = { dlg = 0 },
+            extra = { TextButton(onClick = { dlg = 3 }, Modifier.fillMaxWidth()) { Text("Add a subtitle file from this folder...", Modifier.fillMaxWidth()) } },
+        )
+    } else if (dlg == 3 && m0 != null) {
+        PickDialog(
+            "Subtitle files in this folder",
+            folderList.map { it.name to false },
+            "No .srt, .vtt or .ass files here",
+            onPick = { n ->
+                dlg = 0
+                val f = folderList[n]
+                vscope.launch {
+                    try {
+                        val c = subConfig(ctx, src, e, f, true)
+                        m0.addSlave(Media.Slave.Type.Subtitle, c.uri, true)
+                        toast("Subtitles: " + f.name)
+                    } catch (ex: kotlinx.coroutines.CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        toast("Cannot load this subtitle: " + (ex.message ?: ""))
+                    }
                 }
             },
-            contentAlignment = Alignment.Center,
-        ) {
-            AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
-            swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000)).padding(12.dp)) }
-            val er = error
-            if (er != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                    Text(er, color = Color.White, fontSize = 14.sp)
-                    Box(Modifier.padding(top = 12.dp)) { androidx.compose.material3.TextButton(onClick = onOther) { Text("Open with another player") } }
-                }
-            } else if (status.isNotEmpty()) {
-                Text(status, color = Color(0xFFB8C4D6))
-            }
-        }
-        Column(Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .size(32.dp)
-                    .kpNav(
-                        { mp?.let { m -> if (m.isPlaying) m.pause() else m.play() } },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                        onDir = { d ->
-                            if (d == 2 || d == 3) {
-                                seekTo((mp?.time ?: 0L) + if (d == 2) -10_000L else 10_000L)
-                                true
-                            } else false
-                        },
-                    )
-                    .pointerInput(mp) {
-                        detectTapGestures { o -> if (dur > 0) seekTo((dur * (o.x / size.width)).toLong()) }
-                    }
-                    .drawBehind {
-                        val h = 6.dp.toPx()
-                        val y = (size.height - h) / 2f
-                        drawRect(Color(0x55FFFFFF), Offset(0f, y), Size(size.width, h))
-                        val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                        drawRect(Color(0xFF5AA8FF), Offset(0f, y), Size(size.width * f, h))
-                        drawCircle(Color.White, 9.dp.toPx(), Offset(size.width * f, size.height / 2f))
-                    },
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(vfmt(pos) + " / " + vfmt(dur) + "  · VLC", color = Color.White, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VBtn("⏪", { seekTo(pos - 10_000) })
-                    VBtn(if (playing) "⏸" else "▶", { mp?.let { m -> if (m.isPlaying) m.pause() else m.play() } }, big = true)
-                    VBtn("⏩", { seekTo(pos + 10_000) })
-                    VBtn("Audio", { cycleAudio() })
-                    VBtn("Sub", { cycleSub() })
-                }
-                Box(Modifier.size(1.dp))
-            }
-        }
+            onClose = { dlg = 2 },
+        )
     }
 }
