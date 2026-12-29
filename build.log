@@ -1,0 +1,148 @@
+run 123 sha af4f37a4e771bf160e4c1579c2f9113da6668673
+89:> Task :app:compileFullReleaseKotlin FAILED
+90:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:236:34 Unresolved reference 'Slave'.
+91:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:368:43 Unresolved reference 'Slave'.
+92-
+93:> Task :app:compileLegacyReleaseKotlin FAILED
+94:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:236:34 Unresolved reference 'Slave'.
+95:e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:368:43 Unresolved reference 'Slave'.
+96-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798528808757.json
+97-
+98-FAILURE: Build completed with 2 failures.
+99-
+--
+102:* What went wrong:
+103-Execution failed for task ':app:compileFullReleaseKotlin'.
+104-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+105-   > Compilation error. See log for more details
+106-
+--
+116:* What went wrong:
+117-Execution failed for task ':app:compileLegacyReleaseKotlin'.
+118-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+119-   > Compilation error. See log for more details
+120-
+--
+128:BUILD FAILED in 44s
+129-71 actionable tasks: 71 executed
+---- TAIL ----
+> Task :app:generateFullReleaseResValues
+> Task :app:checkFullReleaseAarMetadata
+> Task :app:mapFullReleaseSourceSetPaths
+> Task :app:generateFullReleaseResources
+> Task :app:mergeFullReleaseNativeLibs
+> Task :app:packageFullReleaseResources
+> Task :app:mergeFullReleaseResources
+> Task :app:createFullReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksFullRelease
+> Task :app:parseFullReleaseLocalResources
+
+> Task :app:stripFullReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libc++_shared.so, libffmpeg.so, libffmpeg.zip.so, libffmpegJNI.so, libffprobe.so, libpython.so, libpython.zip.so, libqjs.so, libtorrent4j.so, libvlc.so, libvlcjni.so.
+
+> Task :app:processFullReleaseMainManifest
+> Task :app:extractFullReleaseNativeSymbolTables
+> Task :app:processFullReleaseManifest
+> Task :app:mergeFullReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:javaPreCompileFullRelease
+> Task :app:desugarFullReleaseFileDependencies
+> Task :app:mergeFullReleaseStartupProfile
+> Task :app:processFullReleaseManifestForPackage
+> Task :app:mergeFullReleaseArtProfile
+> Task :app:mergeFullReleaseShaders
+> Task :app:compileFullReleaseShaders NO-SOURCE
+> Task :app:generateFullReleaseAssets UP-TO-DATE
+> Task :app:mergeFullReleaseAssets
+> Task :app:compressFullReleaseAssets
+> Task :app:extractFullReleaseVersionControlInfo
+> Task :app:processFullReleaseResources
+> Task :app:collectFullReleaseDependencies
+> Task :app:sdkFullReleaseDependencyData
+> Task :app:validateSigningFullRelease
+> Task :app:optimizeFullReleaseResources
+> Task :app:writeFullReleaseAppMetadata
+> Task :app:writeFullReleaseSigningConfigVersions
+> Task :app:preLegacyReleaseBuild UP-TO-DATE
+> Task :app:mergeLegacyReleaseJniLibFolders
+> Task :app:checkLegacyReleaseDuplicateClasses
+> Task :app:generateLegacyReleaseBuildConfig
+> Task :app:checkLegacyReleaseAarMetadata
+> Task :app:generateLegacyReleaseResValues
+> Task :app:mapLegacyReleaseSourceSetPaths
+> Task :app:generateLegacyReleaseResources
+> Task :app:mergeLegacyReleaseNativeLibs
+> Task :app:mergeLegacyReleaseResources
+> Task :app:packageLegacyReleaseResources
+> Task :app:parseLegacyReleaseLocalResources
+> Task :app:createLegacyReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksLegacyRelease
+> Task :app:processLegacyReleaseMainManifest
+> Task :app:processLegacyReleaseManifest
+> Task :app:processLegacyReleaseManifestForPackage
+
+> Task :app:stripLegacyReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libc++_shared.so, libffmpeg.so, libffmpeg.zip.so, libffmpegJNI.so, libffprobe.so, libpython.so, libpython.zip.so, libqjs.so, libtorrent4j.so, libvlc.so, libvlcjni.so.
+
+> Task :app:extractLegacyReleaseNativeSymbolTables
+> Task :app:mergeLegacyReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:javaPreCompileLegacyRelease
+> Task :app:processLegacyReleaseResources
+> Task :app:desugarLegacyReleaseFileDependencies
+> Task :app:mergeLegacyReleaseStartupProfile
+> Task :app:mergeExtDexFullRelease
+> Task :app:mergeLegacyReleaseArtProfile
+> Task :app:mergeLegacyReleaseShaders
+> Task :app:compileLegacyReleaseShaders NO-SOURCE
+> Task :app:generateLegacyReleaseAssets UP-TO-DATE
+> Task :app:mergeExtDexLegacyRelease
+> Task :app:mergeLegacyReleaseAssets
+> Task :app:extractLegacyReleaseVersionControlInfo
+> Task :app:compressLegacyReleaseAssets
+> Task :app:collectLegacyReleaseDependencies
+> Task :app:sdkLegacyReleaseDependencyData
+> Task :app:optimizeLegacyReleaseResources
+> Task :app:validateSigningLegacyRelease
+> Task :app:writeLegacyReleaseAppMetadata
+> Task :app:writeLegacyReleaseSigningConfigVersions
+
+> Task :app:compileFullReleaseKotlin FAILED
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:236:34 Unresolved reference 'Slave'.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:368:43 Unresolved reference 'Slave'.
+
+> Task :app:compileLegacyReleaseKotlin FAILED
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:236:34 Unresolved reference 'Slave'.
+e: file:///home/runner/work/elenaexplorer/elenaexplorer/app/src/main/java/com/elena/explorer/VlcPane.kt:368:43 Unresolved reference 'Slave'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798528808757.json
+
+FAILURE: Build completed with 2 failures.
+
+1: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileFullReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+2: Task failed with an exception.
+-----------
+* What went wrong:
+Execution failed for task ':app:compileLegacyReleaseKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+==============================================================================
+
+BUILD FAILED in 44s
+71 actionable tasks: 71 executed
