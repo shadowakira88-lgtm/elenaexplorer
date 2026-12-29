@@ -145,7 +145,7 @@ fun VlcPane(src: FileSource, e: FEntry, seek: Boolean = true, onOther: () -> Uni
         var alive = true
         Thread {
             try {
-                val u: Uri = if (src is RemoteSource) Uri.parse(LocalProxy.url(src, e.path)) else Uri.fromFile(File(e.path))
+                val u: Uri = if (src is RemoteSource) Uri.parse(LocalProxy.url(src, e.path)) else if (e.path.startsWith("content://") || e.path.startsWith("http")) Uri.parse(e.path) else Uri.fromFile(File(e.path))
                 if (!alive) return@Thread
                 layout.post {
                     if (!alive) return@post

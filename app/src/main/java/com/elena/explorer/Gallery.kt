@@ -99,13 +99,13 @@ private suspend fun mediaIn(src: FileSource, path: String): List<FEntry> = withC
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
+fun GalleryScreen(sourceId: String, initialFolder: Album? = null, onBack: () -> Unit) {
     val src = remember(sourceId) { sourceOf(sourceId) }
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val all by Albums.list.collectAsState()
     val albums = all.filter { it.src == sourceId }
-    var open by remember { mutableStateOf<Album?>(null) }
+    var open by remember { mutableStateOf<Album?>(initialFolder) }
     var picking by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<Triple<List<FEntry>, Int, Boolean>?>(null) }
     var tick by remember { mutableStateOf(0) }
@@ -118,7 +118,7 @@ fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
         when {
             viewer != null -> viewer = null
             selectMode -> { selectMode = false; selected = emptySet() }
-            open != null -> open = null
+            open != null -> if (initialFolder != null) onBack() else open = null
             else -> onBack()
         }
     }
@@ -128,7 +128,7 @@ fun GalleryScreen(sourceId: String, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = {
                 if (selectMode) { selectMode = false; selected = emptySet() }
-                else if (album != null) open = null else onBack()
+                else if (album != null && initialFolder == null) open = null else onBack()
             }) { Text("<") }
             Text(
                 if (selectMode) "${selected.size} selected" else album?.name ?: "Gallery - ${src.label}",

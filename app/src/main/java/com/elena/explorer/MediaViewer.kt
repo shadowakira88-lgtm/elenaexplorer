@@ -377,7 +377,11 @@ private fun ImagePane(src: FileSource, e: FEntry, z: Zoom) {
 }
 
 private suspend fun loadFull(ctx: android.content.Context, src: FileSource, e: FEntry): Bitmap? = withContext(Dispatchers.IO) {
-    val f: File = if (src.id == "local") {
+    val f: File = if (e.path.startsWith("content://")) {
+        val out = File(ctx.cacheDir, "view").also { it.mkdirs() }.let { File(it, "c" + e.path.hashCode()) }
+        ctx.contentResolver.openInputStream(Uri.parse(e.path))?.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+        out
+    } else if (src.id == "local") {
         File(e.path)
     } else {
         val dir = File(ctx.cacheDir, "view")
@@ -506,7 +510,7 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, 
                 uri = Uri.parse(u)
                 val ok = OkHttpDataSource.Factory(src.httpClient()).setDefaultRequestProperties(mapOf("X-Token" to src.tokenValue()))
                 factory = DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, ok))
-            } else if (e.path.startsWith("http://") || e.path.startsWith("https://")) {
+            } else if (e.path.startsWith("http://") || e.path.startsWith("https://") || e.path.startsWith("content://")) {
                 uri = Uri.parse(e.path)
                 factory = DefaultMediaSourceFactory(ctx)
             } else {

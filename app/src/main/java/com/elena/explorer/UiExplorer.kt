@@ -363,7 +363,7 @@ private fun startSpecialRename(p: PaneState, folders: List<FEntry>, assumeS1: Bo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (String) -> Unit = {}) {
+fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (String, Album?) -> Unit = { _, _ -> }) {
     val ctx = LocalContext.current
     val a = Panes.a
     val b = Panes.b
@@ -481,7 +481,9 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
                         val gp = if (active == 0) a else b
                         val dirs = gp.entries.filter { it.path in gp.selected && it.dir }
                         if (dirs.isEmpty()) {
-                            onGallery(gp.source.id)
+                            // inside a folder: show it like the Gallery does; at the top: the Gallery itself
+                            val here = gp.path
+                            onGallery(gp.source.id, here?.let { Album(gp.source.id, it, it.trimEnd('/').substringAfterLast('/').ifEmpty { gp.source.label }) })
                         } else {
                             dirs.forEach { Albums.add(gp.source.id, it.path, it.name) }
                             gp.selected = emptySet()

@@ -119,7 +119,7 @@ sealed class Screen {
     object MyCode : Screen()
     object AddDevice : Screen()
     data class Apps(val peerId: String) : Screen()
-    data class Gallery(val sourceId: String) : Screen()
+    data class Gallery(val sourceId: String, val folder: Album? = null) : Screen()
     data class Downloads(val peerId: String) : Screen()
     object Sync : Screen()
     data class Rc(val peerId: String) : Screen()
@@ -467,12 +467,12 @@ fun Root() {
                 ) {
                     when (screen) {
                         is Screen.Home -> HomeScreen(go = { screen = it })
-                        is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings }, onGallery = { id -> screen = Screen.Gallery(id) })
+                        is Screen.Explorer -> ExplorerScreen(onBack = goHome, onSettings = { screen = Screen.Settings }, onGallery = { id, folder -> screen = Screen.Gallery(id, folder) })
                         is Screen.Settings -> SettingsScreen(onBack = goHome)
                         is Screen.MyCode -> MyCodeScreen(onBack = goHome)
                         is Screen.AddDevice -> AddDeviceScreen(onBack = goHome)
                         is Screen.Apps -> AppsScreen(peerId = (screen as Screen.Apps).peerId, onBack = goHome)
-                        is Screen.Gallery -> GalleryScreen(sourceId = (screen as Screen.Gallery).sourceId, onBack = goHome)
+                        is Screen.Gallery -> (screen as Screen.Gallery).let { g -> GalleryScreen(sourceId = g.sourceId, initialFolder = g.folder, onBack = if (g.folder != null) ({ screen = Screen.Explorer }) else goHome) }
                         is Screen.Rc -> RemoteControlScreen(peerId = (screen as Screen.Rc).peerId, onBack = goHome)
                         is Screen.Sync -> SyncScreen(onBack = goHome)
                         is Screen.Downloads -> DownloadsScreen(peerId = (screen as Screen.Downloads).peerId, onBack = goHome)
