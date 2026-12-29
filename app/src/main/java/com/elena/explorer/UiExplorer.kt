@@ -778,30 +778,28 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
                 },
             )
         }
-        is Dlg.FileMenu -> AlertDialog(
-            onDismissRequest = { dlg = null },
-            title = { Text(d.e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = { Text(fmtSize(d.e.size) + "  " + fmtDate(d.e.mtime)) },
-            confirmButton = {
-                Row {
-                    val media = sortEntries(d.pane.entries, sortBy).filter { !it.dir && Thumbs.kindOf(it.name) > 0 }
-                    val mi = media.indexOfFirst { it.path == d.e.path }
-                    if (mi >= 0) {
-                        TextButton(onClick = { dlg = Dlg.Viewer(d.pane.source, media, mi, false) }) { Text("View") }
-                    }
-                    TextButton(onClick = {
-                        if (mi >= 0 && Thumbs.kindOf(d.e.name) == 2) {
-                            dlg = Dlg.Viewer(d.pane.source, media, mi, true)
-                        } else {
+        is Dlg.FileMenu -> {
+            val media = sortEntries(d.pane.entries, sortBy).filter { !it.dir && Thumbs.kindOf(it.name) > 0 }
+            val mi = media.indexOfFirst { it.path == d.e.path }
+            if (mi >= 0) {
+                // pictures and videos open straight away: no question first
+                LaunchedEffect(d) { dlg = Dlg.Viewer(d.pane.source, media, mi, Thumbs.kindOf(d.e.name) == 2) }
+            } else AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text(d.e.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                text = { Text(fmtSize(d.e.size) + "  " + fmtDate(d.e.mtime)) },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = {
                             dlg = null
                             openFile(ctx, d.pane.source, d.e)
-                        }
-                    }) { Text("Open") }
-                    TextButton(onClick = { dlg = null; d.pane.toggle(d.e.path) }) { Text("Select") }
-                }
-            },
-            dismissButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
-        )
+                        }) { Text("Open") }
+                        TextButton(onClick = { dlg = null; d.pane.toggle(d.e.path) }) { Text("Select") }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Close") } },
+            )
+        }
         is Dlg.Viewer -> MediaViewer(d.src, d.items, d.start, d.full, onChanged = {
             Panes.a.refresh()
             Panes.b.refresh()

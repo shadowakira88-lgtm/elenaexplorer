@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,7 +112,14 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
     // View = previews only (mode false); Open or tapping a preview = play the video (mode true)
     var mode by remember { mutableStateOf(full) }
     var fs by remember { mutableStateOf(true) }
+    var bars by remember(idx) { mutableStateOf(true) }
+    var vlcPath by remember { mutableStateOf<String?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     val playNow = isVideo && mode
+    val vlcOn = vlcPath == e.path
+    val barsShown = !(isVideo && playNow && !vlcOn && !bars)
+    val canSwipe = if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f
+    val canRef = androidx.compose.runtime.rememberUpdatedState(canSwipe)
     val want = playNow && fs
     LaunchedEffect(want) { VideoFs.on = want }
     DisposableEffect(Unit) { onDispose { VideoFs.on = false } }
@@ -125,7 +134,7 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                 .fillMaxSize()
                 .background(Color.Black)
                 .pointerInput(Unit) { detectTapGestures { } }
-                .swipeNav({ if (playNow) !fs else if (isVideo) true else zoom.scale <= 1.01f }) { d -> idx = (idx + d).coerceIn(0, list.size - 1) },
+                .swipeNav({ canRef.value }) { d -> idx = (idx + d).coerceIn(0, list.size - 1) },
         ) {
             AnimatedContent(
                 targetState = idx,
@@ -148,9 +157,8 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
                                 fs = true
                             }
                         } else {
-                            var vlc by remember(ee.path) { mutableStateOf(false) }
-                            if (vlc) VlcPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) })
-                            else VideoPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) }, onVlc = { vlc = true })
+                            if (vlcPath == ee.path) VlcPane(src, ee, seek = fs, onOther = { openFile(ctx, src, ee) })
+                            else VideoPane(src, ee, seek = fs, bars = bars, onBars = { bars = it }, onOther = { openFile(ctx, src, ee) }, onVlc = { vlcPath = ee.path })
                         }
                     }
                 } else {
@@ -160,39 +168,46 @@ fun MediaViewer(src: FileSource, items: List<FEntry>, start: Int, full: Boolean,
             }
 
             // top bar
-            Row(
-                Modifier.fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 8.dp, vertical = 6.dp),
+            if (barsShown) Row(
+                Modifier.fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VBtn("✕", close)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(e.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${idx + 1} / ${items.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
+                    Text("${idx + 1} / ${list.size}", color = Color(0xFFB8C4D6), fontSize = 11.sp)
                 }
-                if (playNow) VBtn(if (fs) "▭" else "⛶", { fs = !fs })
-                if (!isVideo) {
-                    VBtn("✎", {
-                        scope.launch {
-                            try {
-                                toast("Opening editor...")
-                                val b = loadFull(ctx, src, e)
-                                if (b == null) toast("Cannot edit this picture") else editing = b
-                            } catch (ex: kotlinx.coroutines.CancellationException) {
-                                throw ex
-                            } catch (ex: Exception) {
-                                toast(ex.message ?: "Cannot edit this picture")
-                            }
-                        }
-                    })
+                if (playNow) {
+                    VBtn(if (fs) "▭" else "⛶", { fs = !fs })
                     Spacer(Modifier.width(6.dp))
                 }
-                VBtn("", { shareFile(ctx, src, e) }, icon = R.drawable.ph_share_network)
-                Spacer(Modifier.width(6.dp))
-                VBtn("", { askDelete = true }, icon = R.drawable.ph_trash)
+                Box {
+                    VBtn("⋮", { menuOpen = true })
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Open with another app") }, onClick = { menuOpen = false; openFile(ctx, src, e) })
+                        DropdownMenuItem(text = { Text("Share") }, onClick = { menuOpen = false; shareFile(ctx, src, e) })
+                        if (!isVideo) DropdownMenuItem(text = { Text("Edit") }, onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                try {
+                                    toast("Opening editor...")
+                                    val b = loadFull(ctx, src, e)
+                                    if (b == null) toast("Cannot edit this picture") else editing = b
+                                } catch (ex: kotlinx.coroutines.CancellationException) {
+                                    throw ex
+                                } catch (ex: Exception) {
+                                    toast(ex.message ?: "Cannot edit this picture")
+                                }
+                            }
+                        })
+                        DropdownMenuItem(text = { Text("Delete") }, onClick = { menuOpen = false; askDelete = true })
+                    }
+                }
             }
-            // previous / next
-            if (idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
-            if (idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { VBtn("▶", { idx++ }, big = true) }
+            // previous / next (not while a picture is zoomed in)
+            val arrows = barsShown && (isVideo || zoom.scale <= 1.01f)
+            if (arrows && idx > 0) Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { VBtn("◀", { idx-- }, big = true) }
+            if (arrows && idx < list.size - 1) Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { VBtn("▶", { idx++ }, big = true) }
 
             if (!isVideo) {
                 Row(
@@ -417,7 +432,7 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
-private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> Unit, onVlc: () -> Unit) {
+private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, bars: Boolean, onBars: (Boolean) -> Unit, onOther: () -> Unit, onVlc: () -> Unit) {
     val ctx = LocalContext.current
     var error by remember(e.path) { mutableStateOf<String?>(null) }
     val player by produceState<ExoPlayer?>(null, e.path) {
@@ -497,100 +512,142 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> 
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().pointerInput(p) {
-                detectTapGestures { p?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() } }
-            }.pointerInput(p, seek) {
-                if (!seek) return@pointerInput
-                var total = 0f
-                var base = 0L
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        total = 0f
-                        base = p?.currentPosition ?: 0L
-                    },
-                    onDragEnd = { swipe = null },
-                    onDragCancel = { swipe = null },
-                ) { _, dx ->
-                    total += dx
-                    val pl = p ?: return@detectHorizontalDragGestures
-                    // a swipe across the whole width = 2 minutes
-                    val delta = (total / size.width * 120_000f).toLong()
-                    val target = (base + delta).coerceIn(0L, if (pl.duration > 0) pl.duration else Long.MAX_VALUE)
-                    pl.seekTo(target)
-                    swipe = (if (delta >= 0) "+" else "-") + fmtTime(Math.abs(delta)) + "  >  " + fmtTime(target)
-                }
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (p != null) {
-                AndroidView(
-                    factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
-                    modifier = Modifier.aspectRatio(ratio),
-                )
-            }
-            swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) }
-            val er = error
-            if (er != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                    Text(er, color = Color.White, fontSize = 14.sp)
-                    Box(Modifier.padding(top = 12.dp)) { TextButton(onClick = onOther) { Text("Open with another player") } }
-                }
-            } else if (buffering) {
-                Text("Loading...", color = Color(0xFFB8C4D6))
-            }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(bars, playing, tick) {
+        if (bars && playing) {
+            delay(3500)
+            onBars(false)
         }
-        // controls
-        Column(Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .size(32.dp)
-                    .onSizeChanged { barW = maxOf(1, it.width) }
-                    .kpNav(
-                        { p?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() } },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                        onDir = { d ->
-                            val pl = p
-                            if (pl != null && (d == 2 || d == 3)) {
-                                val step = if (d == 2) -10_000L else 10_000L
-                                pl.seekTo((pl.currentPosition + step).coerceIn(0L, if (pl.duration > 0) pl.duration else Long.MAX_VALUE))
-                                true
-                            } else false
-                        },
-                    )
-                    .pointerInput(p) {
-                        detectTapGestures { o -> p?.let { pl -> if (pl.duration > 0) pl.seekTo((pl.duration * (o.x / size.width)).toLong()) } }
+    }
+    fun touch(f: () -> Unit): () -> Unit = { tick++; f() }
+    fun skip(ms: Long) {
+        p?.let { it.seekTo((it.currentPosition + ms).coerceIn(0L, if (it.duration > 0) it.duration else Long.MAX_VALUE)) }
+    }
+    fun toggle() {
+        p?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } }
+    }
+
+    Box(
+        Modifier.fillMaxSize().pointerInput(p) {
+            detectTapGestures(
+                onTap = { onBars(!bars) },
+                onDoubleTap = { o ->
+                    tick++
+                    when {
+                        o.x < size.width / 3f -> skip(-10_000)
+                        o.x > size.width * 2f / 3f -> skip(10_000)
+                        else -> toggle()
                     }
-                    .pointerInput(p) {
-                        detectHorizontalDragGestures { ch, _ ->
-                            p?.let { pl -> if (pl.duration > 0) pl.seekTo((pl.duration * (ch.position.x / size.width).coerceIn(0f, 1f)).toLong()) }
-                        }
-                    }
-                    .drawBehind {
-                        val h = 6.dp.toPx()
-                        val y = (size.height - h) / 2f
-                        drawRect(Color(0x55FFFFFF), Offset(0f, y), Size(size.width, h))
-                        val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                        drawRect(Color(0xFF5AA8FF), Offset(0f, y), Size(size.width * f, h))
-                        drawCircle(Color.White, 9.dp.toPx(), Offset(size.width * f, size.height / 2f))
-                    },
+                },
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(fmtTime(pos) + " / " + fmtTime(dur), color = Color.White, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VBtn("⏹", { p?.let { it.pause(); it.seekTo(0) } })
-                    VBtn("⏪", { p?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
-                    VBtn(if (playing) "⏸" else "▶", { p?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekTo(0); it.play() } } }, big = true)
-                    VBtn("⏩", { p?.let { it.seekTo(it.currentPosition + 10_000) } })
-                    VBtn("Audio", {
+        }.pointerInput(p, seek) {
+            if (!seek) return@pointerInput
+            var total = 0f
+            var base = 0L
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    total = 0f
+                    base = p?.currentPosition ?: 0L
+                },
+                onDragEnd = { swipe = null },
+                onDragCancel = { swipe = null },
+            ) { _, dx ->
+                total += dx
+                val pl = p ?: return@detectHorizontalDragGestures
+                // a swipe across the whole width = 2 minutes
+                val delta = (total / size.width * 120_000f).toLong()
+                val target = (base + delta).coerceIn(0L, if (pl.duration > 0) pl.duration else Long.MAX_VALUE)
+                pl.seekTo(target)
+                swipe = (if (delta >= 0) "+" else "-") + fmtTime(Math.abs(delta)) + "  >  " + fmtTime(target)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (p != null) {
+            AndroidView(
+                factory = { c -> TextureView(c).also { p.setVideoTextureView(it) } },
+                modifier = Modifier.aspectRatio(ratio),
+            )
+        }
+        swipe?.let { Text(it, color = Color.White, fontSize = 22.sp, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp)) }
+        val er = error
+        if (er != null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                Text(er, color = Color.White, fontSize = 14.sp)
+                Box(Modifier.padding(top = 12.dp)) { TextButton(onClick = onOther) { Text("Open with another app") } }
+            }
+        } else if (buffering) {
+            Text("Loading...", color = Color(0xFFB8C4D6))
+        }
+
+        if (bars && er == null) {
+            // centre: back 10 s, play / pause, forward 10 s
+            Row(
+                Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VBtn("−10", touch { skip(-10_000) })
+                VBtn(if (playing) "⏸" else "▶", touch { toggle() }, big = true)
+                VBtn("+10", touch { skip(10_000) })
+            }
+            // bottom: seek bar, times, audio and engine
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .size(30.dp)
+                        .onSizeChanged { barW = maxOf(1, it.width) }
+                        .kpNav(
+                            touch { toggle() },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                            onDir = { d ->
+                                if (d == 2 || d == 3) {
+                                    tick++
+                                    skip(if (d == 2) -10_000L else 10_000L)
+                                    true
+                                } else false
+                            },
+                        )
+                        .pointerInput(p) {
+                            detectTapGestures { o -> tick++; p?.let { pl -> if (pl.duration > 0) pl.seekTo((pl.duration * (o.x / size.width)).toLong()) } }
+                        }
+                        .pointerInput(p) {
+                            detectHorizontalDragGestures { ch, _ ->
+                                tick++
+                                p?.let { pl -> if (pl.duration > 0) pl.seekTo((pl.duration * (ch.position.x / size.width).coerceIn(0f, 1f)).toLong()) }
+                            }
+                        }
+                        .drawBehind {
+                            val h = 4.dp.toPx()
+                            val y = (size.height - h) / 2f
+                            drawRect(Color(0x44FFFFFF), Offset(0f, y), Size(size.width, h))
+                            val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+                            drawRect(PhGreen, Offset(0f, y), Size(size.width * f, h))
+                            drawCircle(Color.White, 7.dp.toPx(), Offset(size.width * f, size.height / 2f))
+                        },
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtTime(pos), color = Color.White, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(fmtTime(dur), color = Color(0xFFB8C4D6), fontSize = 12.sp)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Chip("Audio", touch {
                         val pl = p
                         if (pl != null) {
                             val list = ArrayList<Pair<androidx.media3.common.Tracks.Group, Int>>()
                             for (g in pl.currentTracks.groups) if (g.type == androidx.media3.common.C.TRACK_TYPE_AUDIO) for (i in 0 until g.length) list.add(g to i)
                             if (list.size <= 1) {
-                                toast(if (list.isEmpty()) "No audio track — opening VLC" else "Only 1 audio track found — trying VLC")
+                                toast(if (list.isEmpty()) "No audio track, trying the VLC engine" else "Only 1 audio track, trying the VLC engine")
                                 onVlc()
                             } else {
                                 val cur = list.indexOfFirst { it.first.isTrackSelected(it.second) }
@@ -602,23 +659,38 @@ private fun VideoPane(src: FileSource, e: FEntry, seek: Boolean, onOther: () -> 
                             }
                         }
                     })
-                    VBtn("VLC", onVlc)
+                    Chip("VLC engine", touch { onVlc() })
+                    Chip("Stop", touch { p?.let { it.pause(); it.seekTo(0) } })
                 }
-                Box(Modifier.size(1.dp))
             }
         }
     }
+}
+
+@Composable
+private fun Chip(label: String, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(Color(0x66000000))
+            .border(0.5.dp, Color(0x55FFFFFF), shape)
+            .kpNav(onClick, shape = shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color.White, fontSize = 13.sp) }
 }
 
 /** Slide left / right with one finger = next / previous file. It only watches the touch, so other gestures keep working. */
 private fun Modifier.swipeNav(enabled: () -> Boolean, onSwipe: (Int) -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        var multi = false
+        var multi = !enabled()
         var last = down.position
         while (true) {
             val ev = awaitPointerEvent()
-            if (ev.changes.count { it.pressed } > 1) multi = true
+            if (ev.changes.count { it.pressed } > 1 || !enabled()) multi = true
             val c = ev.changes.firstOrNull() ?: break
             last = c.position
             if (!c.pressed) break
