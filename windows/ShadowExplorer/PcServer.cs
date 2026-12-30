@@ -28,6 +28,8 @@ public sealed class PcIdentity
     public bool RemoteControl { get; set; }
     /// <summary>A paired device may tell this PC about ANOTHER paired device, so both list each other.</summary>
     public bool AllowIntro { get; set; } = true;
+    /// <summary>Drives and folders that paired devices cannot see (this PC still shows them). Windows paths, lower case.</summary>
+    public List<string> HiddenShare { get; set; } = new();
     public bool WanPublish { get; set; }
     public int WanPort { get; set; }
     public string WanSecret { get; set; } = "";
@@ -363,11 +365,24 @@ public sealed class PcServer
                         try
                         {
                             if ((e.Attributes & (FileAttributes.System | FileAttributes.Hidden)) == (FileAttributes.System | FileAttributes.Hidden)) continue;
+                            if (e is DirectoryInfo && IsHiddenShare(e.FullName)) continue;
                             arr.Add(Entry(e));
                         }
                         catch { }
                     }
                     await SendJson(o, 200, new JsonObject { ["entries"] = arr });
+                    break;
+                }
+                case "/api/hide":
+                {
+                    var key = HideKey(ToWin(Need(req, "path")));
+                    lock (_id)
+                    {
+                        _id.HiddenShare.RemoveAll(x => x == key);
+                        if (req.Q.GetValueOrDefault("on") != "0") _id.HiddenShare.Add(key);
+                        _id.Save();
+                    }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
                 }
                 case "/api/stat":
@@ -763,6 +778,14 @@ public sealed class PcServer
         foreach (var d in Directory.GetDirectories(a)) CopyDir(d, Path.Combine(b, Path.GetFileName(d)));
     }
 
+    internal static string HideKey(string full) => full.TrimEnd('\\').ToLowerInvariant();
+
+    private bool IsHiddenShare(string full)
+    {
+        var k = HideKey(full);
+        lock (_id) return _id.HiddenShare.Contains(k);
+    }
+
     private JsonObject Info()
     {
         var roots = new JsonArray();
@@ -772,6 +795,7 @@ public sealed class PcServer
             {
                 if (!d.IsReady || d.DriveType is DriveType.CDRom or DriveType.NoRootDirectory) continue;
                 var letter = d.Name.Substring(0, 2);
+                if (IsHiddenShare(letter + "\\")) continue;
                 var label = string.IsNullOrEmpty(d.VolumeLabel) ? letter : $"{d.VolumeLabel} ({letter})";
                 roots.Add(new JsonObject { ["p"] = "/" + letter, ["l"] = label, ["t"] = d.TotalSize, ["f"] = d.AvailableFreeSpace });
             }

@@ -228,8 +228,28 @@ public sealed class MainForm : Form
         save.Location = new Point(16, 460);
         var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
         cancel.Location = new Point(100, 460);
-        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, save, cancel });
+        var hid = MakeButton("Hidden from paired devices...", (_, _) => ShowHiddenShare(f), false);
+        hid.Location = new Point(190, 460);
+        hid.Width = 250;
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, save, cancel, hid });
         f.ShowDialog(this);
+    }
+
+    private void ShowHiddenShare(Form owner)
+    {
+        var d = new Form { Text = "Hidden from paired devices", Width = 480, Height = 360, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var info = new Label { Text = "Drives and folders of this PC that paired devices cannot see. This PC still shows them.", Location = new Point(16, 12), Size = new Size(440, 36) };
+        var list = new ListBox { Location = new Point(16, 52), Size = new Size(440, 220) };
+        foreach (var h in _pc.HiddenShare) list.Items.Add(h);
+        var show = MakeButton("Show again", (_, _) =>
+        {
+            if (list.SelectedItem is not string s) return;
+            lock (_pc) { _pc.HiddenShare.Remove(s); _pc.Save(); }
+            list.Items.Remove(s);
+        }, true);
+        show.Location = new Point(16, 282);
+        d.Controls.AddRange(new Control[] { info, list, show });
+        d.ShowDialog(owner);
     }
 
     private bool _updating;
