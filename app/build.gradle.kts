@@ -26,11 +26,20 @@ android {
         create("full") {
             dimension = "target"
             buildConfigField("boolean", "LEGACY", "false")
+            buildConfigField("boolean", "BOX", "false")
+        }
+        // "box" is for Android 11+ boxes and TVs: same file access as the phone build (All files access,
+        // allowed with ADB when the box has no settings screen for it) but with the TV defaults.
+        create("box") {
+            dimension = "target"
+            buildConfigField("boolean", "LEGACY", "false")
+            buildConfigField("boolean", "BOX", "true")
         }
         create("legacy") {
             dimension = "target"
             targetSdk = 29
             buildConfigField("boolean", "LEGACY", "true")
+            buildConfigField("boolean", "BOX", "false")
         }
     }
 

@@ -248,7 +248,7 @@ object Prefs {
 
     /** Restart Shadow Explorer within 5 seconds if it stops (on by default for the TV / box build). */
     var keepAlive: Boolean
-        get() = sp.getBoolean("keep_alive", BuildConfig.LEGACY)
+        get() = sp.getBoolean("keep_alive", BuildConfig.LEGACY || BuildConfig.BOX)
         set(v) {
             sp.edit().putBoolean("keep_alive", v).apply()
         }
