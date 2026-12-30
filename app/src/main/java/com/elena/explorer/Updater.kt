@@ -26,7 +26,25 @@ object Updater {
         val downloading: Boolean = false,
         val progress: Float = 0f,
         val error: String? = null,
+        val latest: Info? = null,
     )
+
+    /** Which build to install: phone, box (Android 11+) or tv (Android 10 and older). */
+    val variant = MutableStateFlow(Prefs.updateVariant)
+
+    fun setVariant(v: String) {
+        Prefs.updateVariant = v
+        variant.value = v
+    }
+
+    fun apkName(v: String) = when (v) {
+        "tv" -> "ElenaExplorerTV.apk"
+        "box" -> "ElenaExplorerBox.apk"
+        else -> "ElenaExplorer.apk"
+    }
+
+    private fun urlFor(tag: String) =
+        "https://github.com/shadowakira88-lgtm/elenaexplorer/releases/download/v$tag/${apkName(variant.value)}"
 
     val state = MutableStateFlow(UState())
     private var lastCheck = 0L
@@ -45,7 +63,7 @@ object Updater {
                 val info = withContext(Dispatchers.IO) { fetch() }
                 lastCheck = System.currentTimeMillis()
                 val newer = info.code > BuildConfig.VERSION_CODE
-                state.value = UState(info = if (newer) info else null, upToDate = !newer)
+                state.value = UState(info = if (newer) info else null, upToDate = !newer, latest = info)
             } catch (e: Exception) {
                 state.value = UState(error = "Cannot check for updates: ${e.message}")
             }
@@ -63,15 +81,13 @@ object Updater {
             val loc = r.header("Location") ?: throw IOException("HTTP ${r.code}")
             val tag = loc.trimEnd('/').substringAfterLast('/')
             val code = tag.substringAfterLast('.').toIntOrNull() ?: throw IOException("Bad version tag $tag")
-            return Info(
-                code, tag.removePrefix("v"),
-                "https://github.com/shadowakira88-lgtm/elenaexplorer/releases/download/$tag/${if (BuildConfig.LEGACY) "ElenaExplorerTV.apk" else if (BuildConfig.BOX) "ElenaExplorerBox.apk" else "ElenaExplorer.apk"}", 0,
-            )
+            return Info(code, tag.removePrefix("v"), "", 0)
         }
     }
 
     fun downloadAndInstall(ctx: Context) {
-        val info = state.value.info ?: return
+        val base = state.value.info ?: state.value.latest ?: return
+        val info = base.copy(url = urlFor(base.name))
         if (state.value.downloading) return
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             toast("Allow \"Install unknown apps\" for Shadow Explorer, then tap Update again")

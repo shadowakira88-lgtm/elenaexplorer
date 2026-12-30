@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private fun apkLabel(v: String) = when (v) { "box" -> "Android box"; "tv" -> "Old TV"; else -> "Phone" }
+
 @Composable
 fun UpdateCard() {
     val ctx = LocalContext.current
@@ -34,6 +36,27 @@ fun UpdateCard() {
             }
             s.checking -> Text("Checking for updates...", fontSize = 14.sp)
             s.upToDate -> Text("You have the latest version", fontSize = 14.sp)
+        }
+        val v by Updater.variant.collectAsState()
+        Text("Version to install", fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, label) in listOf("phone" to "Phone", "box" to "Android box", "tv" to "Old TV")) {
+                if (v == k) Button(onClick = {}) { Text(label) }
+                else OutlinedButton(onClick = { Updater.setVariant(k) }) { Text(label) }
+            }
+        }
+        Text(
+            when (v) {
+                "box" -> "Android 11 or newer boxes and TVs: all files access, TV defaults"
+                "tv" -> "Android 10 and older TVs"
+                else -> "Phones and tablets"
+            },
+            fontSize = 12.sp,
+        )
+        if (info == null && s.latest != null && !s.downloading) {
+            OutlinedButton(onClick = { Updater.downloadAndInstall(ctx) }) {
+                Text("Install ${s.latest!!.name} as ${apkLabel(v)}")
+            }
         }
         s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

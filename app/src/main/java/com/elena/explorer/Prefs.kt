@@ -246,6 +246,10 @@ object Prefs {
             sp.edit().putBoolean("rc_auto", v).apply()
         }
 
+    var updateVariant: String
+        get() = sp.getString("update_variant", null) ?: if (BuildConfig.LEGACY) "tv" else if (BuildConfig.BOX) "box" else "phone"
+        set(v) { sp.edit().putString("update_variant", v).apply() }
+
     /** Restart Shadow Explorer within 5 seconds if it stops (on by default for the TV / box build). */
     var keepAlive: Boolean
         get() = sp.getBoolean("keep_alive", BuildConfig.LEGACY || BuildConfig.BOX)
