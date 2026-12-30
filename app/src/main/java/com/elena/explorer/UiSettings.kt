@@ -198,6 +198,34 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { Text("Show") }
             }
         }
+        var shareList by remember { mutableStateOf(Prefs.shareHidden()) }
+        Text("Hidden from paired devices", fontWeight = FontWeight.Medium)
+        Text("Storages and folders of this phone that paired devices cannot see. This phone still shows them.", fontSize = 13.sp)
+        if (shareList.isEmpty()) Text("None", fontSize = 13.sp)
+        for (h in shareList) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(h, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    Prefs.setShareHidden(h, false)
+                    shareList = Prefs.shareHidden()
+                }) { Text("Show") }
+            }
+        }
+        var viewList by remember { mutableStateOf(Prefs.viewHidden()) }
+        Text("Hidden in my list", fontWeight = FontWeight.Medium)
+        Text("Storages and folders left out of the lists on this phone only.", fontSize = 13.sp)
+        if (viewList.isEmpty()) Text("None", fontSize = 13.sp)
+        for (h in viewList) {
+            val devId = h.substringBefore('|')
+            val devName = if (devId == "local") "This phone" else (Prefs.peers.value.firstOrNull { it.id == devId }?.name ?: "Device")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$devName: ${h.substringAfter('|')}", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    Prefs.setViewHidden(devId, h.substringAfter('|'), false)
+                    viewList = Prefs.viewHidden()
+                }) { Text("Show") }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Start sharing after reboot", fontWeight = FontWeight.Medium)

@@ -42,6 +42,11 @@ interface FileSource {
     fun setHidden(path: String, hidden: Boolean) {
         throw SourceException("Not supported here", 400)
     }
+
+    /** Hide or show a storage or folder only for paired devices (the owner's own list keeps it). */
+    fun setShareHidden(path: String, hidden: Boolean) {
+        throw SourceException("Not supported here", 400)
+    }
     fun openRead(path: String): InputStream
 
     /** Small JPEG preview of an image or video, or null. */

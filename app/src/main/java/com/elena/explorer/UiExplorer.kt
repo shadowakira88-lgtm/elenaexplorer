@@ -180,7 +180,7 @@ class PaneState(initial: FileSource) {
                 if (target == null) {
                     val r = withContext(Dispatchers.IO) { s.roots() }
                     if (my != gen) return@launch
-                    roots = r
+                    roots = r.filterNot { Prefs.isViewHidden(s.id, it.path) }
                 }
                 val t: String? = target
                 if (t == null) {
@@ -189,6 +189,7 @@ class PaneState(initial: FileSource) {
                     cursor = 0
                 } else {
                     var l = withContext(Dispatchers.IO) { s.list(t) }
+                    l = l.filterNot { it.dir && Prefs.isViewHidden(s.id, it.path) }
                     if (Prefs.hideEmptyStd) l = withContext(Dispatchers.IO) { dropEmptyStandard(s, l) }
                     if (my != gen) return@launch
                     if (path != t) cursor = 0
@@ -277,6 +278,8 @@ sealed class Dlg {
     class Info(val src: FileSource, val e: FEntry) : Dlg()
     class Devices(val pane: PaneState) : Dlg()
     class Actions(val pane: PaneState) : Dlg()
+    /** Choose where to hide storages or folders: only in my list, or from the paired devices. */
+    class HideChoice(val pane: PaneState, val paths: List<String>, val storage: Boolean) : Dlg()
 }
 
 private fun startTransfer(src: FileSource, list: List<FEntry>, dstPane: PaneState, move: Boolean, onDlg: (Dlg) -> Unit) {
@@ -657,6 +660,47 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
             },
         )
         is Dlg.Devices -> DevicePicker(d.pane) { dlg = null }
+        is Dlg.HideChoice -> {
+            val n = d.paths.size
+            val what = if (d.storage) (if (n == 1) "this storage" else "$n storages") else (if (n == 1) "this folder" else "$n folders")
+            val run = { share: Boolean ->
+                dlg = null
+                val hs = d.pane.source
+                appScope.launch {
+                    try {
+                        if (share) withContext(Dispatchers.IO) { d.paths.forEach { hs.setShareHidden(it, true) } }
+                        else d.paths.forEach { Prefs.setViewHidden(hs.id, it, true) }
+                        toast(if (share) "Hidden from paired devices. Show it again in Settings of the device that owns it" else "Hidden in this list. Show it again in Settings")
+                        d.pane.selected = emptySet()
+                        d.pane.refresh()
+                    } catch (ex: Exception) {
+                        toast(ex.message ?: "Could not hide")
+                    }
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { dlg = null },
+                title = { Text("Hide $what") },
+                text = {
+                    Column {
+                        FocusRow({ run(false) }) {
+                            Column {
+                                Text("Hide in my list", fontWeight = FontWeight.Medium)
+                                Text("Only on this phone. Other devices still see it.", fontSize = 12.sp)
+                            }
+                        }
+                        FocusRow({ run(true) }) {
+                            Column {
+                                Text("Hide from paired devices", fontWeight = FontWeight.Medium)
+                                Text("The device that owns it stops showing it to the others. The owner still sees it.", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { dlg = null }) { Text("Cancel") } },
+            )
+        }
         is Dlg.Actions -> {
             val pane = d.pane
             val list = if (pane.path == null) emptyList() else sortEntries(pane.entries, sortBy)
@@ -696,20 +740,10 @@ fun ExplorerScreen(onBack: () -> Unit, onSettings: () -> Unit = {}, onGallery: (
                             FocusRow({ doAct(Act.MOVE_OTHER) }) { Text("Move to other pane") }
                         }
                         if (cur != null) FocusRow({ doAct(Act.RENAME) }) { Text("Rename") }
-                        if (cur != null && cur.dir) FocusRow({
-                            dlg = null
-                            val hp = cur.path
-                            val hs = pane.source
-                            appScope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { hs.setHidden(hp, true) }
-                                    toast("Hidden. Show it again in Settings of the phone that owns the folder")
-                                    pane.refresh()
-                                } catch (ex: Exception) {
-                                    toast(ex.message ?: "Could not hide")
-                                }
-                            }
-                        }) { Text("Hide this folder") }
+                        if (cur != null && cur.dir) FocusRow({ dlg = Dlg.HideChoice(pane, listOf(cur.path), false) }) { Text("Hide this folder") }
+                        if (pane.path == null) pane.roots.getOrNull(pane.cursor)?.let { rr ->
+                            FocusRow({ dlg = Dlg.HideChoice(pane, listOf(rr.path), true) }) { Text("Hide this storage") }
+                        }
                         if (cur != null || hasSel) {
                             FocusRow({ doAct(Act.DELETE) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                         }
@@ -1047,21 +1081,7 @@ fun PaneView(
                 Text("${sel.size} selected - $sizeText", fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
                 val shareCtx = androidx.compose.ui.platform.LocalContext.current
                 var more by remember { mutableStateOf(false) }
-                val hideAct = {
-                    val dirs = sel.filter { it.dir }
-                    val hs = p.source
-                    appScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { dirs.forEach { hs.setHidden(it.path, true) } }
-                            toast(if (dirs.size == 1) "Hidden. Show it again in Settings of the phone that owns the folder" else "${dirs.size} folders hidden. Show them again in Settings of the phone that owns them")
-                            p.selected = emptySet()
-                            p.refresh()
-                        } catch (ex: Exception) {
-                            toast(ex.message ?: "Could not hide")
-                        }
-                    }
-                    Unit
-                }
+                val hideAct = { onDlg(Dlg.HideChoice(p, sel.filter { it.dir }.map { it.path }, false)) }
                 val specialAct = { startSpecialRename(p, sel.filter { it.dir }, null, onDlg) }
                 TextButton(onClick = {
                     Clip.set(p.source, sel, false)
@@ -1114,7 +1134,7 @@ fun PaneView(
                                     claim = showCursor && ri == p.cursor,
                                     onCur = { c -> if (c && KeyBus.toolbar) { KeyBus.toolbar = false; onActivate(); p.cursor = ri } },
                                 )
-                                .combinedClickableSafe { onActivate(); p.go(r.path) }
+                                .combinedClickableSafe(onLong = { onActivate(); onDlg(Dlg.HideChoice(p, listOf(r.path), true)) }) { onActivate(); p.go(r.path) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1202,8 +1222,8 @@ fun PaneView(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.combinedClickableSafe(onClick: () -> Unit): Modifier =
-    this.combinedClickable(onClick = onClick, onLongClick = null)
+private fun Modifier.combinedClickableSafe(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier =
+    this.combinedClickable(onClick = onClick, onLongClick = onLong)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

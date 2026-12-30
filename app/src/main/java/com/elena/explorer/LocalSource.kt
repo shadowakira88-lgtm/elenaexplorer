@@ -108,6 +108,10 @@ object LocalSource : FileSource {
         return arr.filterNot { it.isDirectory && Prefs.isHiddenFolder(it.path, it.name) }.map { entry(it) }
     }
 
+    override fun setShareHidden(path: String, hidden: Boolean) {
+        Prefs.setShareHidden(jail(path).path, hidden)
+    }
+
     override fun setHidden(path: String, hidden: Boolean) {
         val f = jail(path)
         if (!f.isDirectory) throw SourceException("Not a folder", 404)

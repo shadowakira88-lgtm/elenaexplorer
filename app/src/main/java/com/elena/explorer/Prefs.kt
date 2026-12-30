@@ -232,6 +232,28 @@ object Prefs {
         sp.edit().putStringSet("hidden_folders", s).apply()
     }
 
+    /** Storages and folders hidden only from paired devices (this phone still shows them). Entry = full path. */
+    fun shareHidden(): List<String> = (sp.getStringSet("hidden_share", emptySet()) ?: emptySet()).sorted()
+
+    fun isShareHidden(path: String) = shareHidden().contains(path)
+
+    fun setShareHidden(path: String, on: Boolean) {
+        val s = shareHidden().toMutableSet()
+        if (on) s.add(path) else s.remove(path)
+        sp.edit().putStringSet("hidden_share", s).apply()
+    }
+
+    /** Storages and folders hidden from this phone's own lists only. Entry = device id, bar, full path. */
+    fun viewHidden(): List<String> = (sp.getStringSet("hidden_view", emptySet()) ?: emptySet()).sorted()
+
+    fun isViewHidden(src: String, path: String) = viewHidden().contains("$src|$path")
+
+    fun setViewHidden(src: String, path: String, on: Boolean) {
+        val s = viewHidden().toMutableSet()
+        if (on) s.add("$src|$path") else s.remove("$src|$path")
+        sp.edit().putStringSet("hidden_view", s).apply()
+    }
+
     /** Hide empty standard folders (Movies, Music, Pictures...) that Android keeps recreating. */
     var hideEmptyStd: Boolean
         get() = sp.getBoolean("hide_std", true)

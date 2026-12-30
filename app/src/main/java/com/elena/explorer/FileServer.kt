@@ -243,7 +243,7 @@ class FileServer(private val port: Int) {
                 "/api/list" -> {
                     val items = LocalSource.list(need(req, "path"))
                     val arr = JSONArray()
-                    for (e in items) arr.put(entryJson(e))
+                    for (e in items) if (!(e.dir && Prefs.isShareHidden(e.path))) arr.put(entryJson(e))
                     sendJson(out, 200, JSONObject().put("entries", arr))
                 }
                 "/api/stat" -> {
@@ -424,7 +424,8 @@ class FileServer(private val port: Int) {
                     sendJson(out, 200, JSONObject().put("tracks", arr))
                 }
                 "/api/hide" -> {
-                    LocalSource.setHidden(need(req, "path"), req.q["on"] != "0")
+                    if (req.q["mode"] == "share") LocalSource.setShareHidden(need(req, "path"), req.q["on"] != "0")
+                    else LocalSource.setHidden(need(req, "path"), req.q["on"] != "0")
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
                 "/api/copy" -> {
@@ -476,6 +477,7 @@ class FileServer(private val port: Int) {
     private fun info(): JSONObject {
         val roots = JSONArray()
         for (r in LocalSource.roots()) {
+            if (Prefs.isShareHidden(r.path)) continue
             roots.put(JSONObject().put("p", r.path).put("l", r.label).put("t", r.total).put("f", r.free))
         }
         return JSONObject()
