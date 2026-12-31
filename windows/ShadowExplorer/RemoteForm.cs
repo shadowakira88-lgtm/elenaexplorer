@@ -314,7 +314,11 @@ public sealed class RemoteForm : Form
                 Enqueue("rc-wheel", false, ("v", Math.Clamp(e.Delta, -240, 240).ToString()), ("h", "0"));
                 Enqueue("rc-vkey", false, ("vk", "17"), ("sc", "0"), ("ext", "0"), ("a", "up"));
             }
-            else if (_remoteWin) Enqueue("rc-wheel", false, ("v", Math.Clamp(e.Delta, -480, 480).ToString()), ("h", "0"));
+            else if (_remoteWin)
+            {
+                At("move", "l", e.Location);
+                Enqueue("rc-wheel", false, ("v", Math.Clamp(e.Delta, -480, 480).ToString()), ("h", "0"));
+            }
             else Send("rc-scroll", ("dx", "0"), ("dy", (-Math.Sign(e.Delta) * 3).ToString()));
         };
         _view.KeyPress += (_, e) =>
@@ -532,6 +536,7 @@ public sealed class RemoteForm : Form
         if (_tc == Tc.Pending && far)
         {
             _tc = _tEdge != 0 ? Tc.Edge : Tc.Pan;
+            if (_tc == Tc.Pan) At("move", "l", _tStart); // the wheel acts under the pointer: put it where the finger went down
             _view.Touch = null;
             _view.Invalidate();
         }

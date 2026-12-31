@@ -291,6 +291,9 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                             } else if (first == 2) {
                                 val (pw, _) = pic()
                                 val scale = if (remoteWNow > 0) remoteWNow / (pw * zoomNow) else 1f
+                                // the wheel acts on the window under the pointer, so put the pointer where the finger went down
+                                // (on the display that is shown, not wherever it was left)
+                                sendOrdered { src.rcMouse(sx, sy, "move", "l") }
                                 var lx = down.position.x
                                 var ly = down.position.y
                                 var accV = 0f
