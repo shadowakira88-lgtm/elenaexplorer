@@ -45,6 +45,9 @@ internal static class PcRc
     /// <summary>Which display is shown and controlled (0 = first). A PC can have several.</summary>
     public static int Current;
 
+    /// <summary>A controlling device in touch mode switches the pointer picture off.</summary>
+    public static bool CursorOn = true;
+
     public static int DisplayCount => Math.Max(1, Screen.AllScreens.Length);
 
     private static Rectangle Bounds()
@@ -71,6 +74,7 @@ internal static class PcRc
     /// <summary>Newest picture of the screen. [since] equal to the returned sequence number means "nothing changed" (jpeg = null).</summary>
     public static (long seq, byte[]? jpeg) Frame(int w, int q, long since, bool cursor = true)
     {
+        cursor = cursor && CursorOn;
         lock (Lock)
         {
             var b = Bounds();

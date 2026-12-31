@@ -207,6 +207,21 @@ class RemoteSource(private val peerId: String) : FileSource {
         exec("POST", "rc-click", listOf("b" to b)).close()
     }
 
+    /** A pointer at a spot (0..1 of the other screen) with a button pressed or released: a = move, down, up; b = l, r, m. */
+    fun rcMouse(x: Float, y: Float, a: String, b: String) {
+        exec("POST", "rc-mouse", listOf("x" to "$x", "y" to "$y", "a" to a, "b" to b)).close()
+    }
+
+    /** Smooth scrolling in wheel units (120 = one notch): v > 0 = up, h > 0 = right. */
+    fun rcWheel(v: Int, h: Int) {
+        exec("POST", "rc-wheel", listOf("v" to "$v", "h" to "$h")).close()
+    }
+
+    /** Whether the other screen draws its mouse pointer (touch mode hides it). */
+    fun rcCursor(on: Boolean) {
+        exec("POST", "rc-cursor", listOf("on" to if (on) "1" else "0")).close()
+    }
+
     fun rcDisplay(i: Int) {
         exec("POST", "rc-display", listOf("i" to "$i")).close()
     }

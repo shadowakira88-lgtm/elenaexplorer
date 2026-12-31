@@ -342,6 +342,21 @@ class FileServer(private val port: Int) {
                     Rc.requireInput().text(need(req, "t"))
                     sendJson(out, 200, JSONObject().put("ok", true))
                 }
+                "/api/rc-mouse" -> {
+                    writable()
+                    Rc.requireInput().mouse(need(req, "x").toFloat(), need(req, "y").toFloat(), req.q["a"] ?: "move", req.q["b"] ?: "l")
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-wheel" -> {
+                    writable()
+                    Rc.requireInput().wheel((req.q["v"]?.toDoubleOrNull() ?: 0.0).toInt(), (req.q["h"]?.toDoubleOrNull() ?: 0.0).toInt())
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
+                "/api/rc-cursor" -> {
+                    Rc.cursorOn = req.q["on"] != "0"
+                    if (!Rc.cursorOn) RcAccessibility.inst?.hideCursor()
+                    sendJson(out, 200, JSONObject().put("ok", true))
+                }
                 "/api/rc-move" -> {
                     writable()
                     Rc.requireInput().move(need(req, "dx").toFloat(), need(req, "dy").toFloat())

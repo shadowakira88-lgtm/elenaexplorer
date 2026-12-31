@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
 /** Sees and controls the screen of a paired device (phone, tablet, TV box or a PC running the Shadow Explorer PC app). */
@@ -66,6 +67,10 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     var quality by remember { mutableStateOf(2) } // 0 fast, 1 normal, 2 sharp
     val qualityNow by rememberUpdatedState(quality)
     val stretchNow by rememberUpdatedState(stretch)
+    var kind by remember { mutableStateOf("") } // what the other screen is: windows, linux or android
+    var remoteW by remember { mutableStateOf(0) }
+    val kindNow by rememberUpdatedState(kind)
+    val remoteWNow by rememberUpdatedState(remoteW)
     val scope = rememberCoroutineScope()
     val ratio = frame?.let { it.width.toFloat() / it.height } ?: 1f
     val ratioNow by rememberUpdatedState(ratio)
@@ -73,6 +78,7 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     val hasFrame by rememberUpdatedState(frame != null)
 
     fun leave() {
+        appScope.launch(Dispatchers.IO) { try { src.rcCursor(true) } catch (e: Exception) { } }
         onBack()
     }
     BackHandler { leave() }
@@ -112,6 +118,8 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
             try {
                 val i = withContext(Dispatchers.IO) { src.rcInfo() }
                 inputOff = !i.optBoolean("input", true)
+                kind = i.optString("platform", "")
+                remoteW = i.optInt("w", 0)
                 displays = i.optInt("displays", 1).coerceAtLeast(1)
                 display = i.optInt("display", 0)
                 val na = i.optJSONArray("names")
@@ -148,7 +156,36 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         }
     }
 
+    // pointer events leave in the order they happened (press, moves, lift)
+    val outbox = remember { Channel<suspend () -> Unit>(Channel.UNLIMITED) }
+    val movesWaiting = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+    LaunchedEffect(outbox) {
+        for (job in outbox) {
+            withContext(Dispatchers.IO) {
+                try {
+                    job()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    note = e.message ?: "Failed"
+                    if ((e as? SourceException)?.status == 409) inputOff = true
+                }
+            }
+        }
+    }
+    fun sendOrdered(block: suspend () -> Unit) {
+        outbox.trySend(block)
+    }
+    fun sendMove(x: Float, y: Float) {
+        if (movesWaiting.get() >= 2) return
+        movesWaiting.incrementAndGet()
+        outbox.trySend { try { src.rcMouse(x, y, "move", "l") } finally { movesWaiting.decrementAndGet() } }
+    }
+
     var mode by remember { mutableStateOf(0) } // 0 touch screen, 1 mouse (touchpad), 2 TV remote
+    // touch mode: no pointer picture on the other screen; mouse mode: the pointer is shown
+    LaunchedEffect(mode, kind) {
+        if (kind.isNotEmpty()) sendOrdered { src.rcCursor(mode == 1) }
+    }
     val modeNow by rememberUpdatedState(mode)
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
@@ -169,6 +206,101 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val m = modeNow
+                        if (m == 0 && hasFrame && kindNow == "android") {
+                            // touch mode on an Android screen: this finger is a real finger there (press, move, lift)
+                            val (x0, y0) = norm(down.position)
+                            sendOrdered { src.rcMouse(x0, y0, "down", "l") }
+                            var pos = down.position
+                            var sentAt = 0L
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val c = ev.changes.firstOrNull() ?: break
+                                c.consume()
+                                pos = c.position
+                                if (!c.pressed) break
+                                if (c.uptimeMillis - sentAt >= 40) {
+                                    sentAt = c.uptimeMillis
+                                    val (mx, my) = norm(pos)
+                                    sendMove(mx, my)
+                                }
+                            }
+                            val (ux, uy) = norm(pos)
+                            sendOrdered { src.rcMouse(ux, uy, "up", "l") }
+                            return@awaitEachGesture
+                        }
+                        if (m == 0 && hasFrame && (kindNow == "windows" || kindNow == "linux")) {
+                            // touch mode on a PC or Pi: like a touch screen. Tap = click, drag = scroll,
+                            // hold then lift = right-click menu, hold then drag = highlight or move
+                            val (sx, sy) = norm(down.position)
+                            var pos = down.position
+                            val first = withTimeoutOrNull(500L) {
+                                var r = 0
+                                while (r == 0) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull() ?: return@withTimeoutOrNull 1
+                                    c.consume()
+                                    pos = c.position
+                                    if (!c.pressed) r = 1 else if ((pos - down.position).getDistance() > 24f) r = 2
+                                }
+                                r
+                            }
+                            if (first == 1) {
+                                sendOrdered { src.rcMouse(sx, sy, "down", "l") }
+                                sendOrdered { src.rcMouse(sx, sy, "up", "l") }
+                            } else if (first == 2) {
+                                val (pw, _) = pic()
+                                val scale = if (remoteWNow > 0) remoteWNow / pw else 1f
+                                var lx = down.position.x
+                                var ly = down.position.y
+                                var accV = 0f
+                                var accH = 0f
+                                var cur = pos
+                                while (true) {
+                                    accV += (cur.y - ly) * scale * 1.5f
+                                    accH -= (cur.x - lx) * scale * 1.5f
+                                    lx = cur.x
+                                    ly = cur.y
+                                    val v = accV.toInt()
+                                    val h = accH.toInt()
+                                    if (kotlin.math.abs(v) >= 10 || kotlin.math.abs(h) >= 10) {
+                                        accV -= v
+                                        accH -= h
+                                        sendOrdered { src.rcWheel(v, h) }
+                                    }
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull() ?: break
+                                    c.consume()
+                                    cur = c.position
+                                    if (!c.pressed) break
+                                }
+                            } else {
+                                // held
+                                var dragging = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val c = ev.changes.firstOrNull() ?: break
+                                    c.consume()
+                                    pos = c.position
+                                    if (!dragging && (pos - down.position).getDistance() > 24f) {
+                                        dragging = true
+                                        sendOrdered { src.rcMouse(sx, sy, "down", "l") }
+                                    }
+                                    if (!c.pressed) break
+                                    if (dragging) {
+                                        val (mx, my) = norm(pos)
+                                        sendMove(mx, my)
+                                    }
+                                }
+                                if (dragging) {
+                                    val (ux, uy) = norm(pos)
+                                    sendOrdered { src.rcMouse(ux, uy, "up", "l") }
+                                } else {
+                                    sendOrdered { src.rcMouse(sx, sy, "down", "r") }
+                                    sendOrdered { src.rcMouse(sx, sy, "up", "r") }
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
                         var lastPos = down.position
                         var lastT = down.uptimeMillis
                         var moved = false

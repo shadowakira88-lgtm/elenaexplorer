@@ -473,6 +473,11 @@ public sealed class PcServer
                     try { PcRc.Click(Need(req, "b")); } catch (InvalidOperationException) { throw new SrvEx("Unknown button", 400); }
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
+                case "/api/rc-cursor":
+                    RcAllowed();
+                    PcRc.CursorOn = req.Q.GetValueOrDefault("on") != "0";
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-mouse":
                     RcAllowed();
                     try { PcRc.MouseAt(RcNum(req, "x"), RcNum(req, "y"), req.Q.GetValueOrDefault("a") ?? "move", req.Q.GetValueOrDefault("b") ?? "l"); }

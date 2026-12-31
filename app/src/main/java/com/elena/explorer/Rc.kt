@@ -45,6 +45,10 @@ object Rc {
     /** Touch control: the accessibility service is switched on. */
     val inputOn = MutableStateFlow(false)
 
+    /** A controlling device in touch mode switches the mouse pointer picture off. */
+    @Volatile
+    var cursorOn = true
+
     @Volatile
     var frame: Bitmap? = null
 
@@ -389,6 +393,7 @@ class RcAccessibility : AccessibilityService() {
     }
 
     private fun showCursor() {
+        if (!Rc.cursorOn) return
         main.post {
             try {
                 val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -433,6 +438,136 @@ class RcAccessibility : AccessibilityService() {
             }
             cursorView = null
         }
+    }
+
+    // ---- a finger driven by absolute pointer events from a PC (press, move, lift): the controlling device is the finger
+    private var fDown = false
+    private var fUp = false
+    private var fStarted = false
+    private var fMoved = false
+    private var fBusy = false
+    private var fStroke: GestureDescription.StrokeDescription? = null
+    private var fStartX = 0f
+    private var fStartY = 0f
+    private var fPendX = 0f
+    private var fPendY = 0f
+    private var fLastX = 0f
+    private var fLastY = 0f
+    private var fDownAt = 0L
+    private val fStartRun = Runnable { fingerStart() }
+
+    /** a = move, down, up; b = l (the finger), r (press and hold), m (nothing). */
+    fun mouse(nx: Float, ny: Float, a: String, b: String) {
+        if (a != "move" && a != "down" && a != "up") throw SourceException("Unknown action", 400)
+        main.post { try { mouseOnMain(nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f), a, b) } catch (e: Exception) { AppLog.add("rc", "Mouse event failed", e) } }
+    }
+
+    private fun mouseOnMain(nx: Float, ny: Float, a: String, b: String) {
+        curX = nx
+        curY = ny
+        if (a == "move") {
+            showCursor()
+            if (fDown) {
+                fPendX = nx
+                fPendY = ny
+                val (ax, ay) = px(fStartX, fStartY)
+                val (bx, by) = px(nx, ny)
+                if (!fMoved && kotlin.math.abs(bx - ax) + kotlin.math.abs(by - ay) > 16f) fMoved = true
+                if (fMoved && !fStarted) fingerStart()
+            }
+            return
+        }
+        if (b == "m") return
+        if (b == "r") {
+            if (a == "down") { showCursor(); tap(nx, ny, 700) }
+            return
+        }
+        if (a == "down") {
+            fingerReset()
+            fDown = true
+            fStartX = nx; fStartY = ny; fPendX = nx; fPendY = ny; fLastX = nx; fLastY = ny
+            fDownAt = System.currentTimeMillis()
+            showCursor()
+            main.postDelayed(fStartRun, 150)
+        } else if (fDown) {
+            fPendX = nx
+            fPendY = ny
+            fUp = true
+            if (!fStarted) {
+                // lifted before the finger was down for real: a plain tap (or a long press)
+                main.removeCallbacks(fStartRun)
+                val held = System.currentTimeMillis() - fDownAt
+                val (sx, sy) = Pair(fStartX, fStartY)
+                val moved = fMoved
+                fingerReset()
+                if (moved) {
+                    fDown = true; fUp = true; fStartX = sx; fStartY = sy; fPendX = nx; fPendY = ny; fLastX = sx; fLastY = sy
+                    fingerStart()
+                } else tap(sx, sy, if (held >= 450) held else 50)
+            } else if (!fBusy) fingerSend()
+        }
+    }
+
+    private fun fingerReset() {
+        main.removeCallbacks(fStartRun)
+        fDown = false; fUp = false; fStarted = false; fMoved = false; fBusy = false; fStroke = null
+    }
+
+    private fun fingerStart() {
+        if (!fDown || fStarted) return
+        fStarted = true
+        fingerSend()
+    }
+
+    /** One piece of the finger's path. The next piece follows as soon as this one is done, until the finger is lifted. */
+    private fun fingerSend() {
+        if (fBusy || !fDown) return
+        val (ax, ay) = px(fLastX, fLastY)
+        var (bx, by) = px(fPendX, fPendY)
+        if (kotlin.math.abs(bx - ax) < 1f && kotlin.math.abs(by - ay) < 1f) bx = ax + 1f
+        val ex = fPendX
+        val ey = fPendY
+        val last = fUp
+        val path = Path().apply { moveTo(ax, ay); lineTo(bx, by) }
+        val prev = fStroke
+        val sd = if (prev == null) GestureDescription.StrokeDescription(path, 0, if (last) 40L else 100L, !last)
+        else prev.continueStroke(path, 0, if (last) 40L else 100L, !last)
+        fStroke = sd
+        fBusy = true
+        val ok = dispatchGesture(
+            GestureDescription.Builder().addStroke(sd).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription?) {
+                    fBusy = false
+                    fLastX = ex
+                    fLastY = ey
+                    if (last) fingerReset() else if (fDown) fingerSend()
+                }
+
+                override fun onCancelled(g: GestureDescription?) {
+                    AppLog.add("rc", "Finger gesture was cancelled by Android")
+                    fingerReset()
+                }
+            },
+            main,
+        )
+        if (!ok) {
+            AppLog.add("rc", "Android refused the finger gesture")
+            fingerReset()
+        }
+    }
+
+    private var wheelV = 0.0
+    private var wheelH = 0.0
+
+    /** Smooth scrolling in wheel units (120 = one notch): v > 0 = up, h > 0 = right. Done a notch at a time. */
+    fun wheel(v: Int, h: Int) {
+        wheelV += v
+        wheelH += h
+        val nv = (wheelV / 120).toInt()
+        val nh = (wheelH / 120).toInt()
+        if (nv != 0) { wheelV -= nv * 120; scroll(0, -nv) }
+        if (nh != 0) { wheelH -= nh * 120; scroll(nh, 0) }
     }
 
     fun move(dx: Float, dy: Float) {

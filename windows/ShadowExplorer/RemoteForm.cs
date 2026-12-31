@@ -148,7 +148,10 @@ public sealed class RemoteForm : Form
 
     // touch mode on a Windows PC: the pointer acts like a finger on a touch screen
     private enum Tc { None, Pending, Hold, Pan, Drag, Edge }
-    private bool _remoteWin;
+    private bool _remoteWin; // the other screen has a mouse pointer (a PC or a Pi): touch mode makes touch screen gestures from it
+    private bool _raw; // the other screen takes real key presses
+    private string _kind = ""; // windows, linux or android
+    private bool _finger;
     private int _remoteW;
     private Tc _tc;
     private Point _tStart, _tLast;
@@ -231,15 +234,17 @@ public sealed class RemoteForm : Form
             _view.Focus();
             if (_pc) { MouseSend("down", e); return; }
             if (_remoteWin) { TouchDown(e); return; }
+            if (_kind == "android") { FingerDown(e); return; }
             _downAt = DateTime.UtcNow; _downPos = e.Location; _moved = false;
         };
         _view.MouseMove += (_, e) =>
         {
             if (_pc) { var (x, y) = _view.Norm(e.Location); Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move")); return; }
             if (_remoteWin) { TouchMove(e); return; }
+            if (_kind == "android") { FingerMove(e); return; }
             if (e.Button != MouseButtons.None && (Math.Abs(e.X - _downPos.X) > 8 || Math.Abs(e.Y - _downPos.Y) > 8)) _moved = true;
         };
-        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else if (_remoteWin) TouchUp(e); else OnMouseUp(e); };
+        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else if (_remoteWin) TouchUp(e); else if (_kind == "android") FingerUp(e); else OnMouseUp(e); };
         _view.MouseWheel += (_, e) =>
         {
             if (_pc) Enqueue("rc-scroll", false, ("dx", "0"), ("dy", Math.Clamp(-e.Delta / 120, -10, 10).ToString()));
@@ -255,19 +260,19 @@ public sealed class RemoteForm : Form
         };
         _view.KeyPress += (_, e) =>
         {
-            if (_pc) { e.Handled = true; return; }
+            if (_pc && _raw) { e.Handled = true; return; }
             if (e.KeyChar >= ' ' && e.KeyChar != 127) { _typed += e.KeyChar; _typeTimer.Stop(); _typeTimer.Start(); e.Handled = true; }
         };
         _view.KeyUp += (_, e) =>
         {
-            if (!_pc) return;
+            if (!(_pc && _raw)) return;
             if (_hook == IntPtr.Zero) ForwardKey((uint)e.KeyValue, 0, IsExtended(e.KeyCode), true);
             e.Handled = true;
             e.SuppressKeyPress = true;
         };
         _view.KeyDown += (_, e) =>
         {
-            if (_pc)
+            if (_pc && _raw)
             {
                 // the hook normally sends the keys; this is the fallback when the hook could not start
                 if (_hook == IntPtr.Zero) ForwardKey((uint)e.KeyValue, 0, IsExtended(e.KeyCode), false);
@@ -318,25 +323,26 @@ public sealed class RemoteForm : Form
         Load += (_, _) => { _ = FrameLoop(); _ = InfoLoop(); _ = PumpLoop(); _view.Focus(); };
         _tTimer.Tick += (_, _) => TouchTick();
         Deactivate += (_, _) => { ReleaseKeys(); TouchCancel(); };
-        FormClosed += (_, _) => { TouchCancel(); _tTimer.Stop(); ReleaseKeys(); RemoveHook(); _cts.Cancel(); _typeTimer.Stop(); };
+        FormClosed += (_, _) => { var cl = _c; _ = Task.Run(async () => { try { await cl.RcPost("rc-cursor", CancellationToken.None, ("on", "1")); } catch { } }); TouchCancel(); _tTimer.Stop(); ReleaseKeys(); RemoveHook(); _cts.Cancel(); _typeTimer.Stop(); };
     }
 
     // ---- PC to PC: this PC's mouse and keyboard act as the other PC's
 
-    private void SetMode(bool pc)
+    private void SetMode(bool pc, bool force = false)
     {
-        if (_pc == pc) return;
+        if (_pc == pc && !force) return;
         ReleaseKeys();
         _pc = pc;
         _float.Label = pc ? "Mouse mode" : "Touch mode";
         _float.On = pc;
         _float.Invalidate();
-        _backBtn!.Visible = _homeBtn!.Visible = _appsBtn!.Visible = !pc;
-        _pasteBtn!.Text = pc ? "Send clipboard" : "Paste text";
-        _kbBtn!.Visible = !pc && _remoteWin;
+        _backBtn!.Visible = _homeBtn!.Visible = _appsBtn!.Visible = !(pc && _raw);
+        _pasteBtn!.Text = pc && _raw ? "Send clipboard" : "Paste text";
+        _kbBtn!.Visible = !pc && _kind == "windows";
+        Enqueue("rc-cursor", false, ("on", pc ? "1" : "0")); // touch mode: no pointer picture on the other screen
         _reset++; // the picture is asked for again, with or without the other PC's pointer
         TouchCancel();
-        if (pc) InstallHook(); else RemoveHook();
+        if (pc && _raw) InstallHook(); else RemoveHook();
     }
 
     private void InstallHook()
@@ -442,7 +448,7 @@ public sealed class RemoteForm : Form
         _tStart = _tLast = e.Location;
         _tAt = DateTime.UtcNow;
         _tAccV = _tAccH = 0;
-        _tEdge = e.X < 14 ? -1 : e.X > _view.Width - 14 ? 1 : 0;
+        _tEdge = _kind != "windows" ? 0 : e.X < 14 ? -1 : e.X > _view.Width - 14 ? 1 : 0;
         _view.Touch = e.Location;
         _view.TouchKind = 0;
         _view.Invalidate();
@@ -534,9 +540,46 @@ public sealed class RemoteForm : Form
         }
     }
 
+    // ---- touch mode on an Android screen: the pointer is a real finger there (press, move, lift)
+
+    private void FingerDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Right)
+        {
+            var (x, y) = _view.Norm(e.Location);
+            Send("rc-tap", ("x", F(x)), ("y", F(y)), ("ms", "700")); // a long press
+            return;
+        }
+        if (e.Button != MouseButtons.Left) return;
+        _finger = true;
+        At("down", "l", e.Location);
+        _view.Touch = e.Location;
+        _view.TouchKind = 0;
+        _view.Invalidate();
+    }
+
+    private void FingerMove(MouseEventArgs e)
+    {
+        if (!_finger || (e.Button & MouseButtons.Left) == 0) return;
+        var (x, y) = _view.Norm(e.Location);
+        Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move"), ("b", "l"));
+        _view.Touch = e.Location;
+        _view.Invalidate();
+    }
+
+    private void FingerUp(MouseEventArgs e)
+    {
+        if (!_finger || e.Button != MouseButtons.Left) return;
+        _finger = false;
+        At("up", "l", e.Location);
+        _view.Touch = null;
+        _view.Invalidate();
+    }
+
     private void TouchCancel()
     {
         if (_tc == Tc.Drag) At("up", "l", _tLast);
+        if (_finger) { _finger = false; At("up", "l", _view.Touch ?? new Point(0, 0)); }
         _tc = Tc.None;
         _view.Touch = null;
         _view.Invalidate();
@@ -653,12 +696,14 @@ public sealed class RemoteForm : Form
                         _display = display;
                         _names = names;
                         _screenBtn.Visible = displays > 1;
-                        var isPc = plat == "windows";
-                        _float.Visible = isPc;
-                        _remoteWin = isPc;
+                        var known = plat is "windows" or "linux" or "android";
+                        _float.Visible = known;
+                        _kind = plat;
+                        _remoteWin = plat is "windows" or "linux";
+                        _raw = _remoteWin;
                         _remoteW = remoteW;
-                        _kbBtn!.Visible = isPc && !_pc;
-                        if (isPc && !_modeSet) { _modeSet = true; SetMode(true); PlaceFloat(); }
+                        _kbBtn!.Visible = plat == "windows" && !_pc;
+                        if (known && !_modeSet) { _modeSet = true; SetMode(_raw, true); PlaceFloat(); }
                         _screenBtn.Text = $"Screen {display + 1}/{displays}";
                         if (!input) Note("View only: touch control is OFF on " + _name + ". Turn it on there (Shadow Explorer > Home > Remote control).");
                         else if (_banner.Height > 0 && _banner.Text.StartsWith("View only")) Note("");
