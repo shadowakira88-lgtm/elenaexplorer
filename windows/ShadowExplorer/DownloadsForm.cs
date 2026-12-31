@@ -11,28 +11,24 @@ public sealed class DownloadsForm : Form
 
     public DownloadsForm()
     {
-        Text = "Downloads for paired phones";
+        Text = "Downloads for paired devices";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ClientSize = new Size(820, 420);
         MinimumSize = new Size(560, 300);
         StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.FromArgb(11, 18, 32);
-        ForeColor = Color.White;
-        Font = new Font("Segoe UI", 10f);
+        Theme.Apply(this);
 
         _list.View = View.Details;
         _list.FullRowSelect = true;
         _list.MultiSelect = false;
         _list.HideSelection = false;
-        _list.BackColor = Color.FromArgb(20, 30, 50);
-        _list.ForeColor = Color.White;
-        _list.BorderStyle = BorderStyle.None;
         _list.Columns.Add("File", 300);
         _list.Columns.Add("From", 110);
         _list.Columns.Add("Status", 380);
         _list.Location = new Point(12, 12);
         _list.Size = new Size(ClientSize.Width - 24, ClientSize.Height - 70);
         _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        Theme.StyleList(_list, new[] { 3.0, 1.2, 3.8 }, rowHeight: 40);
 
         var bar = new FlowLayoutPanel
         {
@@ -52,20 +48,7 @@ public sealed class DownloadsForm : Form
         FormClosed += (_, _) => _timer.Stop();
     }
 
-    private static Button Btn(string text, EventHandler click)
-    {
-        var b = new Button
-        {
-            Text = text,
-            AutoSize = true,
-            Padding = new Padding(10, 4, 10, 4),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(30, 45, 70),
-            ForeColor = Color.White,
-        };
-        b.Click += click;
-        return b;
-    }
+    private static Button Btn(string text, EventHandler click) => Theme.MakeButton(text, click, false);
 
     private void Act(Action<string> a)
     {

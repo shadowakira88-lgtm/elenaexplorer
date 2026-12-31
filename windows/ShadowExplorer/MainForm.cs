@@ -22,52 +22,47 @@ public sealed class MainForm : Form
         ClientSize = new Size(860, 440);
         MinimumSize = new Size(640, 360);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(11, 18, 32);
-        ForeColor = Color.White;
-        Font = new Font("Segoe UI", 10f);
+        Theme.Apply(this);
 
         var title = new Label
         {
             Text = "Shadow Explorer",
-            Font = new Font("Segoe UI Semibold", 20f),
-            ForeColor = Color.FromArgb(90, 168, 255),
+            Font = Theme.Title,
+            ForeColor = Theme.Text,
             AutoSize = true,
-            Location = new Point(16, 12),
+            Location = new Point(20, 16),
         };
         var sub = new Label
         {
-            Text = "Your paired phones. Press Explore to open a phone's files in Windows Explorer.",
-            ForeColor = Color.FromArgb(184, 196, 214),
+            Text = "Paired devices. Select one and press Explore to open its files in Windows Explorer",
+            ForeColor = Theme.Muted,
             AutoSize = true,
-            Location = new Point(18, 54),
+            Location = new Point(22, 54),
         };
 
         _list.View = View.Details;
         _list.FullRowSelect = true;
         _list.MultiSelect = false;
         _list.HideSelection = false;
-        _list.BackColor = Color.FromArgb(20, 30, 50);
-        _list.ForeColor = Color.White;
-        _list.BorderStyle = BorderStyle.None;
-        _list.Font = new Font("Segoe UI", 11f);
-        _list.Columns.Add("Phone", 150);
+        _list.Columns.Add("Device", 150);
         _list.Columns.Add("Status", 100);
         _list.Columns.Add("Storage", 360);
         _list.Columns.Add("Address", 200);
-        _list.Location = new Point(16, 84);
-        _list.Size = new Size(ClientSize.Width - 32, ClientSize.Height - 84 - 150);
+        _list.Location = new Point(20, 92);
+        _list.Size = new Size(ClientSize.Width - 40, ClientSize.Height - 92 - 150);
+        Theme.StyleList(_list, new[] { 2.2, 1.5, 4.2, 2.4 }, statusCol: 1);
         _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         _list.DoubleClick += (_, _) => Explore();
 
         var bar = new FlowLayoutPanel
         {
-            Location = new Point(16, ClientSize.Height - 138),
-            Size = new Size(ClientSize.Width - 32, 92),
+            Location = new Point(20, ClientSize.Height - 142),
+            Size = new Size(ClientSize.Width - 40, 96),
             Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
             WrapContents = true,
         };
         bar.Controls.Add(MakeButton("Explore", (_, _) => Explore(), true));
-        bar.Controls.Add(MakeButton("Add phone", (_, _) => AddPhone(), false));
+        bar.Controls.Add(MakeButton("Add device", (_, _) => AddPhone(), false));
         bar.Controls.Add(MakeButton("Pair with...", async (_, _) => await PairWith(), false));
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
         bar.Controls.Add(MakeButton("Refresh", async (_, _) => await RefreshStatus(), false));
@@ -77,13 +72,14 @@ public sealed class MainForm : Form
         bar.Controls.Add(MakeButton("Check for update", async (_, _) => await CheckUpdate(true), false));
         bar.Controls.Add(MakeButton("Big files fix", (_, _) => BigFilesFix(), false));
 
-        _hint.ForeColor = Color.FromArgb(184, 196, 214);
-        _hint.Location = new Point(18, ClientSize.Height - 40);
-        _hint.Size = new Size(ClientSize.Width - 36, 34);
+        _hint.ForeColor = Theme.Muted;
+        _hint.Location = new Point(22, ClientSize.Height - 40);
+        _hint.Size = new Size(ClientSize.Width - 44, 34);
         _hint.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
         _hint.Font = new Font("Segoe UI", 9f);
 
         Controls.AddRange(new Control[] { title, sub, _list, bar, _hint });
+        Theme.Style(this);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowMe());
@@ -92,6 +88,7 @@ public sealed class MainForm : Form
             _exiting = true;
             Close();
         });
+        Theme.StyleMenu(menu);
         _tray.Icon = Icon;
         _tray.Text = "Shadow Explorer";
         _tray.ContextMenuStrip = menu;
@@ -135,22 +132,7 @@ public sealed class MainForm : Form
         };
     }
 
-    private static Button MakeButton(string text, EventHandler click, bool primary)
-    {
-        var b = new Button
-        {
-            Text = text,
-            AutoSize = true,
-            Padding = new Padding(10, 4, 10, 4),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Color.FromArgb(90, 168, 255) : Color.FromArgb(30, 45, 70),
-            ForeColor = primary ? Color.FromArgb(5, 20, 45) : Color.White,
-            Margin = new Padding(0, 0, 8, 0),
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.Click += click;
-        return b;
-    }
+    private static Button MakeButton(string text, EventHandler click, bool primary) => Theme.MakeButton(text, click, primary);
 
     private static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.#} GB" : $"{b / (double)(1L << 20):0} MB";
 
@@ -166,9 +148,6 @@ public sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
-            BackColor = Color.FromArgb(11, 18, 32),
-            ForeColor = Color.White,
-            Font = Font,
         };
         var l1 = new Label { Text = "PC name (shown on the phone)", AutoSize = true, Location = new Point(16, 16) };
         var name = new TextBox { Text = _pc.Name, Location = new Point(16, 40), Width = 440 };
@@ -232,6 +211,7 @@ public sealed class MainForm : Form
         hid.Location = new Point(190, 460);
         hid.Width = 250;
         f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, save, cancel, hid });
+        Theme.Apply(f);
         f.ShowDialog(this);
     }
 
@@ -249,6 +229,7 @@ public sealed class MainForm : Form
         }, true);
         show.Location = new Point(16, 282);
         d.Controls.AddRange(new Control[] { info, list, show });
+        Theme.Apply(d);
         d.ShowDialog(owner);
     }
 
@@ -317,9 +298,6 @@ public sealed class MainForm : Form
             Text = "My PC code",
             ClientSize = new Size(500, 640),
             StartPosition = FormStartPosition.CenterParent,
-            BackColor = Color.FromArgb(11, 18, 32),
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 10f),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
@@ -348,6 +326,7 @@ public sealed class MainForm : Form
         var close = MakeButton("Close", (_, _) => f.Close(), false);
         close.Location = new Point(140, 596);
         f.Controls.AddRange(new Control[] { pic, info, ro, copy, close });
+        Theme.Apply(f);
         f.ShowDialog(this);
     }
 
@@ -380,7 +359,7 @@ public sealed class MainForm : Form
         }
         _list.EndUpdate();
         _hint.Text = _list.Items.Count == 0
-            ? "No phone yet. On the phone open Shadow Explorer > My pairing code > Copy code, then press Add phone here."
+            ? "No device yet. On the other device open Shadow Explorer > My pairing code > Copy code, then press Add device here"
             : "";
     }
 
@@ -413,8 +392,9 @@ public sealed class MainForm : Form
                 catch (Exception e)
                 {
                     it.SubItems[1].Text = "Not reachable";
-                    var inner = e.InnerException != null ? " / " + e.InnerException.Message : "";
-                    _hint.Text = $"{p.Name}: {e.GetType().Name}: {e.Message}{inner}";
+                    _hint.Text = e is OperationCanceledException or TaskCanceledException or TimeoutException
+                        ? $"{p.Name}: no answer. Check that it is on, sharing is ON and it is on the same network"
+                        : $"{p.Name}: {e.Message}";
                     it.SubItems[3].Text = e is PhoneException ? e.Message : p.Addrs.FirstOrDefault() ?? "";
                 }
             }
@@ -455,15 +435,12 @@ public sealed class MainForm : Form
     {
         using var dlg = new Form
         {
-            Text = "Add phone",
+            Text = "Add device",
             ClientSize = new Size(520, 250),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
-            BackColor = Color.FromArgb(11, 18, 32),
-            ForeColor = Color.White,
-            Font = Font,
         };
         var lab = new Label
         {
@@ -484,6 +461,7 @@ public sealed class MainForm : Form
         catch
         {
         }
+        Theme.Apply(dlg);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
         var p = PeerStore.ParseCode(box.Text);
@@ -544,6 +522,7 @@ public sealed class MainForm : Form
         f.Controls.AddRange(new Control[] { hint, lb, ok, cancel });
         f.AcceptButton = ok;
         f.CancelButton = cancel;
+        Theme.Apply(f);
         if (f.ShowDialog(this) != DialogResult.OK || lb.SelectedItem is not Peer b) return;
         Cursor = Cursors.WaitCursor;
         try
