@@ -57,6 +57,15 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     var ask by remember { mutableStateOf(0) }
     var inputOff by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var displays by remember { mutableStateOf(1) }
+    var display by remember { mutableStateOf(0) }
+    var dNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pickDisplay by remember { mutableStateOf(false) }
+    var resetSeq by remember { mutableStateOf(0) }
+    var stretch by remember { mutableStateOf(false) } // fill the whole screen (slightly stretched) instead of fitting inside it
+    var quality by remember { mutableStateOf(2) } // 0 fast, 1 normal, 2 sharp
+    val qualityNow by rememberUpdatedState(quality)
+    val stretchNow by rememberUpdatedState(stretch)
     val scope = rememberCoroutineScope()
     val ratio = frame?.let { it.width.toFloat() / it.height } ?: 1f
     val ratioNow by rememberUpdatedState(ratio)
@@ -71,9 +80,12 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     LaunchedEffect(peerId, ask) {
         withContext(Dispatchers.IO) { try { src.rcRequest() } catch (e: Exception) { } }
         var seq = -1L
+        var seenReset = resetSeq
         while (isActive) {
             try {
-                val r = withContext(Dispatchers.IO) { src.rcFrame(720, 55, seq) }
+                if (seenReset != resetSeq) { seenReset = resetSeq; seq = -1L }
+                val (fw, fq) = when (qualityNow) { 0 -> 720 to 55; 1 -> 1280 to 70; else -> 1920 to 80 }
+                val r = withContext(Dispatchers.IO) { src.rcFrame(fw, fq, seq) }
                 if (r.jpeg != null) {
                     val bmp = android.graphics.BitmapFactory.decodeByteArray(r.jpeg, 0, r.jpeg.size)
                     if (bmp != null) {
@@ -100,6 +112,10 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
             try {
                 val i = withContext(Dispatchers.IO) { src.rcInfo() }
                 inputOff = !i.optBoolean("input", true)
+                displays = i.optInt("displays", 1).coerceAtLeast(1)
+                display = i.optInt("display", 0)
+                val na = i.optJSONArray("names")
+                dNames = if (na == null) emptyList() else (0 until na.length()).map { na.getString(it) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
@@ -113,6 +129,7 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         val r = ratioNow
         val bw = b.width.toFloat().coerceAtLeast(1f)
         val bh = b.height.toFloat().coerceAtLeast(1f)
+        if (stretchNow) return Pair((p.x / bw).coerceIn(0f, 1f), (p.y / bh).coerceIn(0f, 1f))
         val (w, h) = if (bw / bh > r) Pair(bh * r, bh) else Pair(bw, bw / r)
         val ox = (bw - w) / 2
         val oy = (bh - h) / 2
@@ -211,7 +228,11 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             val f = frame
-            if (f != null) Image(f, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (f != null) Image(
+                f, null, Modifier.fillMaxSize(),
+                contentScale = if (stretch) ContentScale.FillBounds else ContentScale.Fit,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            )
             if (inputOff || note.isNotEmpty()) {
                 Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC5A1E1E)).padding(8.dp)) {
                     Text(
@@ -264,6 +285,9 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(barColor).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { leave() }) { Text("<") }
                 Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+                if (displays > 1) TextButton(onClick = { pickDisplay = true }) { Text("Screen ${display + 1}/$displays") }
+                TextButton(onClick = { quality = (quality + 2) % 3; toast("Picture: ${listOf("Fast", "Normal", "Sharp")[quality]}") }) { Text(listOf("Fast", "Normal", "Sharp")[quality]) }
+                TextButton(onClick = { stretch = !stretch }) { Text(if (stretch) "Fill" else "Fit") }
                 TextButton(onClick = { send { src.rcStop() }; leave() }) { Text("Stop") }
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(barColor).padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -294,6 +318,26 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                 .clickable { bars = !bars },
             contentAlignment = Alignment.Center,
         ) { Text(if (bars) "x" else "=", color = Color.White, fontSize = 20.sp) }
+    }
+
+    if (pickDisplay) {
+        AlertDialog(
+            onDismissRequest = { pickDisplay = false },
+            title = { Text("Choose the display to see and control") },
+            text = {
+                Column {
+                    for (i in 0 until displays) {
+                        TextButton(onClick = {
+                            pickDisplay = false
+                            display = i
+                            send { src.rcDisplay(i); resetSeq++ }
+                        }) { Text((dNames.getOrNull(i) ?: "Display ${i + 1}") + if (i == display) "  (now)" else "") }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pickDisplay = false }) { Text("Close") } },
+        )
     }
 
     if (typing) {

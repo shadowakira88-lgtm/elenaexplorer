@@ -41,9 +41,29 @@ internal static class PcRc
     private static int _lastW, _lastQ;
     private static readonly object Lock = new();
 
+    /// <summary>Which display is shown and controlled (0 = first). A PC can have several.</summary>
+    public static int Current;
+
+    public static int DisplayCount => Math.Max(1, Screen.AllScreens.Length);
+
+    private static Rectangle Bounds()
+    {
+        var all = Screen.AllScreens;
+        if (all.Length == 0) return new Rectangle(0, 0, 1920, 1080);
+        return all[Math.Clamp(Current, 0, all.Length - 1)].Bounds;
+    }
+
+    public static string DisplayName(int i)
+    {
+        var all = Screen.AllScreens;
+        if (i < 0 || i >= all.Length) return "Display " + (i + 1);
+        var b = all[i].Bounds;
+        return $"Display {i + 1}{(all[i].Primary ? " (main)" : "")} {b.Width}x{b.Height}";
+    }
+
     public static (int w, int h) ScreenSize()
     {
-        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var b = Bounds();
         return (b.Width, b.Height);
     }
 
@@ -52,7 +72,7 @@ internal static class PcRc
     {
         lock (Lock)
         {
-            var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+            var b = Bounds();
             using var full = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(full))
             {
@@ -71,7 +91,7 @@ internal static class PcRc
             using var small = new Bitmap(tw, th, PixelFormat.Format32bppRgb);
             using (var g2 = Graphics.FromImage(small))
             {
-                g2.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g2.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g2.DrawImage(full, 0, 0, tw, th);
             }
             using var ms = new MemoryStream();
@@ -95,7 +115,7 @@ internal static class PcRc
 
     private static Point ToScreen(double nx, double ny)
     {
-        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var b = Bounds();
         return new Point(b.X + (int)(Math.Clamp(nx, 0, 1) * (b.Width - 1)), b.Y + (int)(Math.Clamp(ny, 0, 1) * (b.Height - 1)));
     }
 
@@ -153,7 +173,7 @@ internal static class PcRc
     /// <summary>Moves the pointer by a fraction of the screen (a phone used as a touchpad).</summary>
     public static void Move(double dx, double dy)
     {
-        var b = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        var b = Bounds();
         var p = Cursor.Position;
         SetCursorPos(Math.Clamp(p.X + (int)(dx * b.Width), b.Left, b.Right - 1), Math.Clamp(p.Y + (int)(dy * b.Height), b.Top, b.Bottom - 1));
     }

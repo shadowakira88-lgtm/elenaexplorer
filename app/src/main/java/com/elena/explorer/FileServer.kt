@@ -316,7 +316,7 @@ class FileServer(private val port: Int) {
                     if (since == sq) {
                         out.write("HTTP/1.1 204 No Content\r\nX-Seq: $sq\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".toByteArray())
                     } else {
-                        val jp = Rc.jpeg((req.q["w"]?.toIntOrNull() ?: 720).coerceIn(160, 1280), (req.q["q"]?.toIntOrNull() ?: 55).coerceIn(20, 90))
+                        val jp = Rc.jpeg((req.q["w"]?.toIntOrNull() ?: 720).coerceIn(160, 1920), (req.q["q"]?.toIntOrNull() ?: 55).coerceIn(20, 90))
                             ?: throw SourceException("No picture yet", 409)
                         out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nX-Seq: $sq\r\nContent-Length: ${jp.size}\r\nConnection: keep-alive\r\n\r\n").toByteArray())
                         out.write(jp)

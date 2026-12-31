@@ -407,9 +407,16 @@ public sealed class PcServer
                 case "/api/rc-info":
                 {
                     var (sw, sh) = PcRc.ScreenSize();
-                    await SendJson(o, 200, new JsonObject { ["active"] = _id.RemoteControl, ["input"] = _id.RemoteControl, ["w"] = sw, ["h"] = sh, ["platform"] = "windows" });
+                    await SendJson(o, 200, new JsonObject { ["active"] = _id.RemoteControl, ["input"] = _id.RemoteControl, ["w"] = sw, ["h"] = sh, ["platform"] = "windows",
+                        ["displays"] = PcRc.DisplayCount, ["display"] = Math.Clamp(PcRc.Current, 0, PcRc.DisplayCount - 1),
+                        ["names"] = new JsonArray(Enumerable.Range(0, PcRc.DisplayCount).Select(i => (JsonNode?)JsonValue.Create(PcRc.DisplayName(i))).ToArray()) });
                     break;
                 }
+                case "/api/rc-display":
+                    RcAllowed();
+                    PcRc.Current = Math.Clamp((int)RcNum(req, "i"), 0, PcRc.DisplayCount - 1);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-request":
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
@@ -417,7 +424,7 @@ public sealed class PcServer
                 {
                     RcAllowed();
                     var since = req.Q.TryGetValue("since", out var sv) && long.TryParse(sv, out var sl) ? sl : -1L;
-                    var rw = req.Q.TryGetValue("w", out var wv) && int.TryParse(wv, out var wi) ? Math.Clamp(wi, 160, 1280) : 720;
+                    var rw = req.Q.TryGetValue("w", out var wv) && int.TryParse(wv, out var wi) ? Math.Clamp(wi, 160, 2560) : 720;
                     var rq = req.Q.TryGetValue("q", out var qv) && int.TryParse(qv, out var qi) ? qi : 55;
                     var (seq, jpg) = await Task.Run(() => PcRc.Frame(rw, rq, since));
                     if (jpg == null)
