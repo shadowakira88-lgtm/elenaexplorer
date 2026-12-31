@@ -39,6 +39,7 @@ internal static class PcRc
     private static byte[]? _lastHash;
     private static byte[]? _lastJpeg;
     private static int _lastW, _lastQ;
+    private static bool _lastC = true;
     private static readonly object Lock = new();
 
     /// <summary>Which display is shown and controlled (0 = first). A PC can have several.</summary>
@@ -68,7 +69,7 @@ internal static class PcRc
     }
 
     /// <summary>Newest picture of the screen. [since] equal to the returned sequence number means "nothing changed" (jpeg = null).</summary>
-    public static (long seq, byte[]? jpeg) Frame(int w, int q, long since)
+    public static (long seq, byte[]? jpeg) Frame(int w, int q, long since, bool cursor = true)
     {
         lock (Lock)
         {
@@ -78,13 +79,16 @@ internal static class PcRc
             {
                 g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size);
                 // the mouse pointer is not part of a screen copy: draw a small arrow where it is
-                var p = Cursor.Position;
-                var cx = p.X - b.X;
-                var cy = p.Y - b.Y;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                var arrow = new[] { new Point(cx, cy), new Point(cx, cy + 20), new Point(cx + 5, cy + 15), new Point(cx + 9, cy + 23), new Point(cx + 12, cy + 21), new Point(cx + 8, cy + 14), new Point(cx + 15, cy + 14) };
-                g.FillPolygon(Brushes.White, arrow);
-                g.DrawPolygon(Pens.Black, arrow);
+                if (cursor)
+                {
+                    var p = Cursor.Position;
+                    var cx = p.X - b.X;
+                    var cy = p.Y - b.Y;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    var arrow = new[] { new Point(cx, cy), new Point(cx, cy + 20), new Point(cx + 5, cy + 15), new Point(cx + 9, cy + 23), new Point(cx + 12, cy + 21), new Point(cx + 8, cy + 14), new Point(cx + 15, cy + 14) };
+                    g.FillPolygon(Brushes.White, arrow);
+                    g.DrawPolygon(Pens.Black, arrow);
+                }
             }
             var tw = Math.Min(w, b.Width);
             var th = Math.Max(1, b.Height * tw / b.Width);
@@ -101,11 +105,12 @@ internal static class PcRc
             small.Save(ms, enc, ep);
             var jpg = ms.ToArray();
             var h = SHA1.HashData(jpg);
-            if (_lastHash == null || !h.AsSpan().SequenceEqual(_lastHash) || _lastW != w || _lastQ != q)
+            if (_lastHash == null || !h.AsSpan().SequenceEqual(_lastHash) || _lastW != w || _lastQ != q || _lastC != cursor)
             {
                 _lastHash = h;
                 _lastW = w;
                 _lastQ = q;
+                _lastC = cursor;
                 _lastJpeg = jpg;
                 _seq++;
             }

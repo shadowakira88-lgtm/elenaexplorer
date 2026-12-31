@@ -334,6 +334,7 @@ public sealed class RemoteForm : Form
         _backBtn!.Visible = _homeBtn!.Visible = _appsBtn!.Visible = !pc;
         _pasteBtn!.Text = pc ? "Send clipboard" : "Paste text";
         _kbBtn!.Visible = !pc && _remoteWin;
+        _reset++; // the picture is asked for again, with or without the other PC's pointer
         TouchCancel();
         if (pc) InstallHook(); else RemoveHook();
     }
@@ -679,7 +680,7 @@ public sealed class RemoteForm : Form
             {
                 if (seenReset != _reset) { seenReset = _reset; _seq = -1; }
                 var (w, q) = _quality switch { 0 => (720, 55), 1 => (1280, 70), _ => (1920, 80) };
-                var (seq, jpg) = await _c.RcFrame(w, q, _seq, _cts.Token);
+                var (seq, jpg) = await _c.RcFrame(w, q, _seq, _cts.Token, _pc || !_remoteWin);
                 if (jpg != null)
                 {
                     using var ms = new MemoryStream(jpg);

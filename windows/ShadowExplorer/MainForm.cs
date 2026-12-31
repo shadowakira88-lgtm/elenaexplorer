@@ -144,7 +144,7 @@ public sealed class MainForm : Form
         using var f = new Form
         {
             Text = "Settings",
-            ClientSize = new Size(480, 510),
+            ClientSize = new Size(480, 580),
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -174,8 +174,29 @@ public sealed class MainForm : Form
         };
         var rcCb = new CheckBox { Text = "Allow remote control (paired phones can see and control this PC's screen)", Checked = _pc.RemoteControl, AutoSize = true, Location = new Point(16, 392) };
         var introCb = new CheckBox { Text = "Let paired devices add other devices here", Checked = _pc.AllowIntro, AutoSize = true, Location = new Point(16, 420) };
+        var elevated = Admin.IsElevated;
+        var adminBtn = MakeButton(elevated ? "Running as administrator" : "Restart as administrator", (_, _) =>
+        {
+            if (!Admin.Restart()) { MessageBox.Show("Windows did not give permission, so nothing changed.", "Shadow Explorer"); return; }
+            _exiting = true;
+            f.Close();
+            BeginInvoke(Close);
+        }, false);
+        adminBtn.Location = new Point(16, 452);
+        adminBtn.Width = 220;
+        adminBtn.Enabled = !elevated;
+        var adminNote = new Label
+        {
+            Text = elevated ? "Remote control can use Task Manager and other administrator windows." : "Needed to control Task Manager and other administrator windows from a remote device.",
+            ForeColor = Color.FromArgb(184, 196, 214),
+            Location = new Point(244, 448),
+            Size = new Size(212, 52),
+        };
+        var adminStart = new CheckBox { Text = "Start with Windows as administrator", Checked = elevated && Admin.StartsAsAdmin(), AutoSize = true, Enabled = elevated, Location = new Point(16, 506) };
         var save = MakeButton("Save", (_, _) =>
         {
+            if (elevated && adminStart.Checked != Admin.StartsAsAdmin() && !Admin.SetStartsAsAdmin(adminStart.Checked))
+                MessageBox.Show("Could not change the start with Windows setting.", "Shadow Explorer");
             var n = name.Text.Trim();
             if (n.Length == 0) n = Environment.MachineName;
             var changed = n != _pc.Name || (int)port.Value != _pc.Port;
@@ -205,13 +226,13 @@ public sealed class MainForm : Form
             f.DialogResult = DialogResult.OK;
             if (changed) MessageBox.Show("Saved. Press My PC code (QR) and scan it again on the phone.", "Shadow Explorer");
         }, true);
-        save.Location = new Point(16, 460);
+        save.Location = new Point(16, 538);
         var cancel = MakeButton("Cancel", (_, _) => f.Close(), false);
-        cancel.Location = new Point(100, 460);
+        cancel.Location = new Point(100, 538);
         var hid = MakeButton("Hidden from paired devices...", (_, _) => ShowHiddenShare(f), false);
-        hid.Location = new Point(190, 460);
+        hid.Location = new Point(190, 538);
         hid.Width = 250;
-        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, save, cancel, hid });
+        f.Controls.AddRange(new Control[] { l1, name, l2, port, ro, wanCb, wanL, wanPort, wanNote, note, rcCb, introCb, adminBtn, adminNote, adminStart, save, cancel, hid });
         Theme.Apply(f);
         f.ShowDialog(this);
     }

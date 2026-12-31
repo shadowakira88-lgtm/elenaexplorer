@@ -291,9 +291,9 @@ public sealed class PhoneClient
     public Task RcPost(string ep, CancellationToken ct, params (string, string)[] q) => Post(ep, q, ct);
 
     /// <summary>The newest picture of the other screen; jpg is null when nothing changed since [since].</summary>
-    public async Task<(long seq, byte[]? jpg)> RcFrame(int w, int q, long since, CancellationToken ct)
+    public async Task<(long seq, byte[]? jpg)> RcFrame(int w, int q, long since, CancellationToken ct, bool cursor = true)
     {
-        using var r = await Send(HttpMethod.Get, "rc-frame", new[] { ("w", w.ToString()), ("q", q.ToString()), ("since", since.ToString()) }, null,
+        using var r = await Send(HttpMethod.Get, "rc-frame", new[] { ("w", w.ToString()), ("q", q.ToString()), ("since", since.ToString()), ("cur", cursor ? "1" : "0") }, null,
             HttpCompletionOption.ResponseContentRead, null, ct);
         long seq = r.Headers.TryGetValues("X-Seq", out var v) && long.TryParse(v.FirstOrDefault(), out var sv) ? sv : 0;
         if ((int)r.StatusCode == 204) return (seq, null);
