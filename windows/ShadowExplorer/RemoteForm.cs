@@ -13,6 +13,8 @@ public sealed class RemoteForm : Form
     {
         public Bitmap? Image;
         public bool Fill;
+        public float Zoom = 1f;
+        public PointF Pan;
         public Point? Touch;
         public int TouchKind; // 0 touching, 1 held (a long press), 2 dragging
 
@@ -26,12 +28,51 @@ public sealed class RemoteForm : Form
         public RectangleF Target()
         {
             if (Image == null || Width < 2 || Height < 2) return new RectangleF(0, 0, Math.Max(1, Width), Math.Max(1, Height));
-            if (Fill) return new RectangleF(0, 0, Width, Height);
-            var r = Image.Width / (float)Image.Height;
-            float w = Width;
-            float h = Width / r;
-            if (h > Height) { h = Height; w = Height * r; }
-            return new RectangleF((Width - w) / 2, (Height - h) / 2, w, h);
+            RectangleF b;
+            if (Fill) b = new RectangleF(0, 0, Width, Height);
+            else
+            {
+                var r = Image.Width / (float)Image.Height;
+                float w = Width;
+                float h = Width / r;
+                if (h > Height) { h = Height; w = Height * r; }
+                b = new RectangleF((Width - w) / 2, (Height - h) / 2, w, h);
+            }
+            if (Zoom <= 1.001f) return b;
+            // zoomed: the same picture, bigger, around the middle of the view and moved by Pan
+            var cx = Width / 2f;
+            var cy = Height / 2f;
+            return new RectangleF(cx + (b.X - cx) * Zoom + Pan.X, cy + (b.Y - cy) * Zoom + Pan.Y, b.Width * Zoom, b.Height * Zoom);
+        }
+
+        /// <summary>Zooms by a factor around a point of the view (the point stays where it is). The picture never leaves the view.</summary>
+        public void ZoomBy(float f, PointF focus)
+        {
+            var z0 = Zoom;
+            var z1 = Math.Clamp(z0 * f, 1f, 6f);
+            var cx = Width / 2f;
+            var cy = Height / 2f;
+            var nx = focus.X - cx - (focus.X - cx - Pan.X) * (z1 / z0);
+            var ny = focus.Y - cy - (focus.Y - cy - Pan.Y) * (z1 / z0);
+            Zoom = z1;
+            SetPan(z1 <= 1.001f ? new PointF(0, 0) : new PointF(nx, ny));
+        }
+
+        public void MovePan(float dx, float dy) => SetPan(new PointF(Pan.X + dx, Pan.Y + dy));
+
+        private void SetPan(PointF p)
+        {
+            var mx = (Zoom - 1f) * Width / 2f;
+            var my = (Zoom - 1f) * Height / 2f;
+            Pan = new PointF(Math.Clamp(p.X, -mx, mx), Math.Clamp(p.Y, -my, my));
+            Invalidate();
+        }
+
+        public void ResetView()
+        {
+            Zoom = 1f;
+            Pan = new PointF(0, 0);
+            Invalidate();
         }
 
         public (double x, double y) Norm(Point p)
@@ -152,6 +193,9 @@ public sealed class RemoteForm : Form
     private bool _raw; // the other screen takes real key presses
     private string _kind = ""; // windows, linux or android
     private bool _finger;
+    private bool _adjust; // adjusting the view (zoom and move). The zoom stays when this is switched off.
+    private Point _adjLast;
+    private Button? _adjustBtn;
     private int _remoteW;
     private Tc _tc;
     private Point _tStart, _tLast;
@@ -216,6 +260,13 @@ public sealed class RemoteForm : Form
         bar.Controls.Add(_screenBtn);
         _qualityBtn = B("Sharp", () => { _quality = (_quality + 2) % 3; _qualityBtn!.Text = QualityName(); });
         bar.Controls.Add(_qualityBtn);
+        _adjustBtn = B("Adjust view", () =>
+        {
+            _adjust = !_adjust;
+            if (_adjust) TouchCancel();
+            UpdateAdjust();
+        });
+        bar.Controls.Add(_adjustBtn);
         _fillBtn = B("Fit", () => { _view.Fill = !_view.Fill; _fillBtn!.Text = _view.Fill ? "Fill" : "Fit"; _view.Invalidate(); });
         bar.Controls.Add(_fillBtn);
         bar.Controls.Add(B("Stop", () => { Send("rc-stop"); Close(); }));
@@ -232,6 +283,7 @@ public sealed class RemoteForm : Form
         _view.MouseDown += (_, e) =>
         {
             _view.Focus();
+            if (_adjust) { _adjLast = e.Location; return; }
             if (_pc) { MouseSend("down", e); return; }
             if (_remoteWin) { TouchDown(e); return; }
             if (_kind == "android") { FingerDown(e); return; }
@@ -239,14 +291,21 @@ public sealed class RemoteForm : Form
         };
         _view.MouseMove += (_, e) =>
         {
+            if (_adjust)
+            {
+                if (e.Button == MouseButtons.Left) { _view.MovePan(e.X - _adjLast.X, e.Y - _adjLast.Y); _adjLast = e.Location; }
+                return;
+            }
             if (_pc) { var (x, y) = _view.Norm(e.Location); Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move")); return; }
             if (_remoteWin) { TouchMove(e); return; }
             if (_kind == "android") { FingerMove(e); return; }
             if (e.Button != MouseButtons.None && (Math.Abs(e.X - _downPos.X) > 8 || Math.Abs(e.Y - _downPos.Y) > 8)) _moved = true;
         };
-        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else if (_remoteWin) TouchUp(e); else if (_kind == "android") FingerUp(e); else OnMouseUp(e); };
+        _view.MouseDoubleClick += (_, e) => { if (_adjust) { _view.ResetView(); UpdateAdjust(); } };
+        _view.MouseUp += (_, e) => { if (_adjust) return; if (_pc) MouseSend("up", e); else if (_remoteWin) TouchUp(e); else if (_kind == "android") FingerUp(e); else OnMouseUp(e); };
         _view.MouseWheel += (_, e) =>
         {
+            if (_adjust) { _view.ZoomBy(e.Delta > 0 ? 1.2f : 1f / 1.2f, e.Location); return; }
             if (_pc) Enqueue("rc-scroll", false, ("dx", "0"), ("dy", Math.Clamp(-e.Delta / 120, -10, 10).ToString()));
             else if (_remoteWin && (ModifierKeys & Keys.Control) != 0)
             {
@@ -574,6 +633,15 @@ public sealed class RemoteForm : Form
         At("up", "l", e.Location);
         _view.Touch = null;
         _view.Invalidate();
+    }
+
+    private void UpdateAdjust()
+    {
+        _adjustBtn!.Text = _adjust ? "Done" : (_view.Zoom > 1.01f ? $"Adjust view ({_view.Zoom:0.0}x)" : "Adjust view");
+        _view.Cursor = _adjust ? Cursors.SizeAll : Cursors.Default;
+        if (_adjust) Note("Adjust view: scroll the wheel to zoom, drag to move the picture. Press Done to control the screen again.");
+        else if (_banner.Text.StartsWith("Adjust view")) Note("");
+        _view.Focus();
     }
 
     private void TouchCancel()

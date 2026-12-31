@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +36,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -71,6 +76,13 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     var remoteW by remember { mutableStateOf(0) }
     val kindNow by rememberUpdatedState(kind)
     val remoteWNow by rememberUpdatedState(remoteW)
+    // zoom and move of the picture. Changed only while "adjust" is on (the = button); it stays as it is when the buttons are hidden again.
+    var zoom by remember { mutableStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var bars by remember { mutableStateOf(false) } // adjust mode: top and bottom bars, shown with the floating button
+    val zoomNow by rememberUpdatedState(zoom)
+    val panNow by rememberUpdatedState(pan)
+    val adjustNow by rememberUpdatedState(bars)
     val scope = rememberCoroutineScope()
     val ratio = frame?.let { it.width.toFloat() / it.height } ?: 1f
     val ratioNow by rememberUpdatedState(ratio)
@@ -132,8 +144,11 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
     }
 
     // where the picture sits inside the box (it is shown "fit"), to turn a finger position into 0..1 of the other screen
-    fun norm(p: Offset): Pair<Float, Float> {
+    fun norm(p0: Offset): Pair<Float, Float> {
         val b = boxNow
+        // undo the zoom and move of the picture first
+        val ctr = Offset(b.width / 2f, b.height / 2f)
+        val p = if (zoomNow != 1f || panNow != Offset.Zero) ctr + (p0 - ctr - panNow) / zoomNow else p0
         val r = ratioNow
         val bw = b.width.toFloat().coerceAtLeast(1f)
         val bh = b.height.toFloat().coerceAtLeast(1f)
@@ -142,6 +157,19 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         val ox = (bw - w) / 2
         val oy = (bh - h) / 2
         return Pair(((p.x - ox) / w).coerceIn(0f, 1f), ((p.y - oy) / h).coerceIn(0f, 1f))
+    }
+
+    // zoom by a factor around a point of the box, and move by [dp]; the picture never leaves the box
+    fun zoomBy(f: Float, focus: Offset, dp: Offset = Offset.Zero) {
+        val z0 = zoomNow
+        val z1 = (z0 * f).coerceIn(1f, 6f)
+        val b = boxNow
+        val c = Offset(b.width / 2f, b.height / 2f)
+        val raw = (focus + dp) - c - (focus - c - panNow) * (z1 / z0)
+        val mx = (z1 - 1f) * b.width / 2f
+        val my = (z1 - 1f) * b.height / 2f
+        zoom = z1
+        pan = if (z1 <= 1.001f) Offset.Zero else Offset(raw.x.coerceIn(-mx, mx), raw.y.coerceIn(-my, my))
     }
 
     fun send(block: suspend () -> Unit) {
@@ -205,6 +233,19 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (adjustNow) {
+                            // adjusting the view: pinch with two fingers to zoom, drag to move the picture
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.none { it.pressed }) break
+                                val zc = ev.calculateZoom()
+                                val pc = ev.calculatePan()
+                                val ctr = ev.calculateCentroid(useCurrent = false)
+                                if ((zc != 1f || pc != Offset.Zero) && ctr.isSpecified) zoomBy(zc, ctr, pc)
+                                ev.changes.forEach { it.consume() }
+                            }
+                            return@awaitEachGesture
+                        }
                         val m = modeNow
                         if (m == 0 && hasFrame && kindNow == "android") {
                             // touch mode on an Android screen: this finger is a real finger there (press, move, lift)
@@ -249,7 +290,7 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                                 sendOrdered { src.rcMouse(sx, sy, "up", "l") }
                             } else if (first == 2) {
                                 val (pw, _) = pic()
-                                val scale = if (remoteWNow > 0) remoteWNow / pw else 1f
+                                val scale = if (remoteWNow > 0) remoteWNow / (pw * zoomNow) else 1f
                                 var lx = down.position.x
                                 var ly = down.position.y
                                 var accV = 0f
@@ -310,8 +351,8 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
                         fun flush() {
                             if (accX == 0f && accY == 0f) return
                             val (pw, ph) = pic()
-                            val dx = accX / pw * 1.6f
-                            val dy = accY / ph * 1.6f
+                            val dx = accX / (pw * zoomNow) * 1.6f
+                            val dy = accY / (ph * zoomNow) * 1.6f
                             accX = 0f
                             accY = 0f
                             send { src.rcMove(dx, dy) }
@@ -361,7 +402,13 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         ) {
             val f = frame
             if (f != null) Image(
-                f, null, Modifier.fillMaxSize(),
+                f, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = pan.x
+                    translationY = pan.y
+                },
                 contentScale = if (stretch) ContentScale.FillBounds else ContentScale.Fit,
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
             )
@@ -408,7 +455,6 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         }
     }
 
-    var bars by remember { mutableStateOf(false) } // top and bottom bars, shown with the floating button
     val barColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         screenBox(Modifier.fillMaxSize())
@@ -417,6 +463,7 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(barColor).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { leave() }) { Text("<") }
                 Text(peerName, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+                if (zoom > 1.01f) TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("Reset " + String.format("%.1f", zoom) + "x") }
                 if (displays > 1) TextButton(onClick = { pickDisplay = true }) { Text("Screen ${display + 1}/$displays") }
                 TextButton(onClick = { quality = (quality + 2) % 3; toast("Picture: ${listOf("Fast", "Normal", "Sharp")[quality]}") }) { Text(listOf("Fast", "Normal", "Sharp")[quality]) }
                 TextButton(onClick = { stretch = !stretch }) { Text(if (stretch) "Fill" else "Fit") }
@@ -438,7 +485,12 @@ fun RemoteControlScreen(peerId: String, onBack: () -> Unit) {
         if (mode != 0) {
             Box(
                 (if (landscape) Modifier.align(Alignment.CenterEnd) else Modifier.align(Alignment.BottomCenter).padding(bottom = if (bars) 64.dp else 8.dp)),
-            ) { RcPanel(mode, landscape, send = { act2 -> send(act2) }, src = src) }
+            ) {
+                RcPanel(
+                    mode, landscape, send = { act2 -> send(act2) }, src = src, zoomMode = bars,
+                    onZoom = { n -> zoomBy(Math.pow(1.2, n.toDouble()).toFloat(), Offset(box.width / 2f, box.height / 2f)) },
+                )
+            }
         }
 
         // floating button (drag it anywhere): shows or hides the top and bottom bars
@@ -514,7 +566,7 @@ private fun Modifier.rcGrab(key: String): Modifier = this.pointerInput(key) {
 
 /** Buttons that sit outside the picture: at the right edge when the phone is sideways, under the picture when upright. 80% see-through. */
 @Composable
-private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> Unit, src: RemoteSource) {
+private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> Unit, src: RemoteSource, zoomMode: Boolean, onZoom: (Int) -> Unit) {
     @Composable
     fun B(label: String?, icon: Int?, act: suspend () -> Unit) {
         Box(
@@ -541,10 +593,10 @@ private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> 
             Column(mod, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Row { left(); right() }
                 Row { back(); fwd() }
-                ScrollPad(src, send)
+                ScrollPad(src, send, zoomMode, onZoom)
             }
         } else {
-            Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { left(); right(); back(); fwd(); ScrollPad(src, send) }
+            Row(mod.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { left(); right(); back(); fwd(); ScrollPad(src, send, zoomMode, onZoom) }
         }
     } else {
         Column(
@@ -561,7 +613,9 @@ private fun RcPanel(mode: Int, vertical: Boolean, send: (suspend () -> Unit) -> 
 
 /** A box to slide a finger in: up/down/left/right turn the mouse wheel that way. */
 @Composable
-private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
+private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit, zoomMode0: Boolean, onZoom0: (Int) -> Unit) {
+    val zoomMode by rememberUpdatedState(zoomMode0)
+    val onZoom by rememberUpdatedState(onZoom0)
     Column(Modifier.rcOff("scrollpad"), horizontalAlignment = Alignment.CenterHorizontally) {
     Box(
         Modifier.size(width = 88.dp, height = 16.dp).rcGrab("scrollpad")
@@ -585,6 +639,13 @@ private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
                         ay += c.position.y - last.y
                         last = c.position
                         c.consume()
+                        if (zoomMode) {
+                            // adjusting the view: sliding up zooms in, down zooms out
+                            val nz = (ay / step).toInt()
+                            if (nz != 0) { ay -= nz * step; ax = 0f; onZoom(-nz) }
+                            if (!c.pressed) break
+                            continue
+                        }
                         // one wheel notch for every step of finger movement along the stronger direction
                         val horizontal = kotlin.math.abs(ax) > kotlin.math.abs(ay)
                         val n = ((if (horizontal) ax else ay) / step).toInt()
@@ -597,6 +658,6 @@ private fun ScrollPad(src: RemoteSource, send: (suspend () -> Unit) -> Unit) {
                 }
             },
         contentAlignment = Alignment.Center,
-    ) { Text("scroll", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp) }
+    ) { Text(if (zoomMode) "zoom" else "scroll", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp) }
     }
 }
