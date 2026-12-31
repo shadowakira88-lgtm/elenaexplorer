@@ -13,6 +13,8 @@ public sealed class RemoteForm : Form
     {
         public Bitmap? Image;
         public bool Fill;
+        public Point? Touch;
+        public int TouchKind; // 0 touching, 1 held (a long press), 2 dragging
 
         public ScreenView()
         {
@@ -47,6 +49,16 @@ public sealed class RemoteForm : Form
             e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             e.Graphics.DrawImage(Image, Target());
+            if (Touch is { } t)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var rad = TouchKind == 0 ? 16 : 24;
+                var col = TouchKind == 0 ? Color.White : Color.FromArgb(0x7E, 0xE2, 0xA0);
+                using var fill = new SolidBrush(Color.FromArgb(50, col));
+                using var pen = new Pen(Color.FromArgb(200, col), TouchKind == 0 ? 2f : 3f);
+                e.Graphics.FillEllipse(fill, t.X - rad, t.Y - rad, rad * 2, rad * 2);
+                e.Graphics.DrawEllipse(pen, t.X - rad, t.Y - rad, rad * 2, rad * 2);
+            }
         }
     }
 
@@ -132,7 +144,18 @@ public sealed class RemoteForm : Form
     private readonly object _qLock = new();
     private readonly LinkedList<(string ep, (string, string)[] q, bool move)> _q = new();
     private readonly SemaphoreSlim _qSig = new(0);
-    private Button? _backBtn, _homeBtn, _appsBtn, _pasteBtn;
+    private Button? _backBtn, _homeBtn, _appsBtn, _pasteBtn, _kbBtn;
+
+    // touch mode on a Windows PC: the pointer acts like a finger on a touch screen
+    private enum Tc { None, Pending, Hold, Pan, Drag, Edge }
+    private bool _remoteWin;
+    private int _remoteW;
+    private Tc _tc;
+    private Point _tStart, _tLast;
+    private DateTime _tAt;
+    private double _tAccV, _tAccH;
+    private int _tEdge;
+    private readonly System.Windows.Forms.Timer _tTimer = new() { Interval = 50 };
 
     private readonly PhoneClient _c;
     private readonly string _name;
@@ -182,6 +205,9 @@ public sealed class RemoteForm : Form
         bar.Controls.Add(_homeBtn);
         bar.Controls.Add(_appsBtn);
         bar.Controls.Add(_pasteBtn);
+        _kbBtn = B("Keyboard", () => Combo((0x5B, true), (0x11, false), (0x4F, false)));
+        _kbBtn.Visible = false;
+        bar.Controls.Add(_kbBtn);
         _screenBtn = B("Screen 1", PickDisplay);
         _screenBtn.Visible = false;
         bar.Controls.Add(_screenBtn);
@@ -204,17 +230,27 @@ public sealed class RemoteForm : Form
         {
             _view.Focus();
             if (_pc) { MouseSend("down", e); return; }
+            if (_remoteWin) { TouchDown(e); return; }
             _downAt = DateTime.UtcNow; _downPos = e.Location; _moved = false;
         };
         _view.MouseMove += (_, e) =>
         {
             if (_pc) { var (x, y) = _view.Norm(e.Location); Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move")); return; }
+            if (_remoteWin) { TouchMove(e); return; }
             if (e.Button != MouseButtons.None && (Math.Abs(e.X - _downPos.X) > 8 || Math.Abs(e.Y - _downPos.Y) > 8)) _moved = true;
         };
-        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else OnMouseUp(e); };
+        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else if (_remoteWin) TouchUp(e); else OnMouseUp(e); };
         _view.MouseWheel += (_, e) =>
         {
             if (_pc) Enqueue("rc-scroll", false, ("dx", "0"), ("dy", Math.Clamp(-e.Delta / 120, -10, 10).ToString()));
+            else if (_remoteWin && (ModifierKeys & Keys.Control) != 0)
+            {
+                // Ctrl + wheel = pinch to zoom
+                Enqueue("rc-vkey", false, ("vk", "17"), ("sc", "0"), ("ext", "0"), ("a", "down"));
+                Enqueue("rc-wheel", false, ("v", Math.Clamp(e.Delta, -240, 240).ToString()), ("h", "0"));
+                Enqueue("rc-vkey", false, ("vk", "17"), ("sc", "0"), ("ext", "0"), ("a", "up"));
+            }
+            else if (_remoteWin) Enqueue("rc-wheel", false, ("v", Math.Clamp(e.Delta, -480, 480).ToString()), ("h", "0"));
             else Send("rc-scroll", ("dx", "0"), ("dy", (-Math.Sign(e.Delta) * 3).ToString()));
         };
         _view.KeyPress += (_, e) =>
@@ -280,8 +316,9 @@ public sealed class RemoteForm : Form
         _msg.ForeColor = Theme.Text;
 
         Load += (_, _) => { _ = FrameLoop(); _ = InfoLoop(); _ = PumpLoop(); _view.Focus(); };
-        Deactivate += (_, _) => ReleaseKeys();
-        FormClosed += (_, _) => { ReleaseKeys(); RemoveHook(); _cts.Cancel(); _typeTimer.Stop(); };
+        _tTimer.Tick += (_, _) => TouchTick();
+        Deactivate += (_, _) => { ReleaseKeys(); TouchCancel(); };
+        FormClosed += (_, _) => { TouchCancel(); _tTimer.Stop(); ReleaseKeys(); RemoveHook(); _cts.Cancel(); _typeTimer.Stop(); };
     }
 
     // ---- PC to PC: this PC's mouse and keyboard act as the other PC's
@@ -296,6 +333,8 @@ public sealed class RemoteForm : Form
         _float.Invalidate();
         _backBtn!.Visible = _homeBtn!.Visible = _appsBtn!.Visible = !pc;
         _pasteBtn!.Text = pc ? "Send clipboard" : "Paste text";
+        _kbBtn!.Visible = !pc && _remoteWin;
+        TouchCancel();
         if (pc) InstallHook(); else RemoveHook();
     }
 
@@ -376,6 +415,130 @@ public sealed class RemoteForm : Form
             try { await _c.RcPost(it.ep, _cts.Token, it.q); }
             catch (Exception e) when (!_cts.IsCancellationRequested) { Note(e is PhoneException pe && pe.Status == 409 ? "Control is OFF on " + _name + "." : e.Message); }
         }
+    }
+
+    // ---- touch mode on a Windows PC (like a touch screen: tap, hold for the right-click menu, hold and drag to highlight, drag to scroll)
+
+    private const int HoldMs = 500;
+
+    private void Combo(params (uint vk, bool ext)[] keys)
+    {
+        foreach (var k in keys) Enqueue("rc-vkey", false, ("vk", k.vk.ToString()), ("sc", "0"), ("ext", k.ext ? "1" : "0"), ("a", "down"));
+        foreach (var k in keys.Reverse()) Enqueue("rc-vkey", false, ("vk", k.vk.ToString()), ("sc", "0"), ("ext", k.ext ? "1" : "0"), ("a", "up"));
+    }
+
+    private void At(string act, string b, Point p)
+    {
+        var (x, y) = _view.Norm(p);
+        Enqueue("rc-mouse", false, ("x", F(x)), ("y", F(y)), ("a", act), ("b", b));
+    }
+
+    private void TouchDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Right) { At("down", "r", e.Location); At("up", "r", e.Location); return; }
+        if (e.Button != MouseButtons.Left) return;
+        _tc = Tc.Pending;
+        _tStart = _tLast = e.Location;
+        _tAt = DateTime.UtcNow;
+        _tAccV = _tAccH = 0;
+        _tEdge = e.X < 14 ? -1 : e.X > _view.Width - 14 ? 1 : 0;
+        _view.Touch = e.Location;
+        _view.TouchKind = 0;
+        _view.Invalidate();
+        _tTimer.Start();
+    }
+
+    private void TouchTick()
+    {
+        if (_tc == Tc.Pending && (DateTime.UtcNow - _tAt).TotalMilliseconds >= HoldMs)
+        {
+            _tc = Tc.Hold;
+            _view.TouchKind = 1;
+            _view.Invalidate();
+        }
+        if (_tc == Tc.None) _tTimer.Stop();
+    }
+
+    private void TouchMove(MouseEventArgs e)
+    {
+        if (_tc == Tc.None || (e.Button & MouseButtons.Left) == 0) return;
+        var far = Math.Abs(e.X - _tStart.X) > 8 || Math.Abs(e.Y - _tStart.Y) > 8;
+        if (_tc == Tc.Pending && far)
+        {
+            _tc = _tEdge != 0 ? Tc.Edge : Tc.Pan;
+            _view.Touch = null;
+            _view.Invalidate();
+        }
+        else if (_tc == Tc.Hold && far)
+        {
+            // hold and then drag: press the left button where the finger went down and drag (highlights text, moves things)
+            _tc = Tc.Drag;
+            _view.TouchKind = 2;
+            At("down", "l", _tStart);
+        }
+        switch (_tc)
+        {
+            case Tc.Pan:
+            {
+                var tw = _view.Target().Width;
+                var scale = _remoteW > 0 && tw > 1 ? _remoteW / tw : 1.0;
+                _tAccV += (e.Y - _tLast.Y) * scale * 1.5;
+                _tAccH -= (e.X - _tLast.X) * scale * 1.5;
+                _tLast = e.Location;
+                var v = (int)_tAccV;
+                var h = (int)_tAccH;
+                if (Math.Abs(v) >= 10 || Math.Abs(h) >= 10)
+                {
+                    _tAccV -= v;
+                    _tAccH -= h;
+                    Enqueue("rc-wheel", false, ("v", v.ToString()), ("h", h.ToString()));
+                }
+                break;
+            }
+            case Tc.Drag:
+            {
+                _view.Touch = e.Location;
+                _view.Invalidate();
+                var (x, y) = _view.Norm(e.Location);
+                Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move"));
+                break;
+            }
+        }
+    }
+
+    private void TouchUp(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || _tc == Tc.None) return;
+        var was = _tc;
+        _tc = Tc.None;
+        _view.Touch = null;
+        _view.Invalidate();
+        switch (was)
+        {
+            case Tc.Pending:
+                At("down", "l", _tStart);
+                At("up", "l", _tStart);
+                break;
+            case Tc.Hold: // a long press opens the right-click menu
+                At("down", "r", _tStart);
+                At("up", "r", _tStart);
+                break;
+            case Tc.Drag:
+                At("up", "l", e.Location);
+                break;
+            case Tc.Edge:
+                if (_tEdge < 0 && e.X - _tStart.X > 60) Combo((0x5B, true), (0x09, false)); // from the left edge: all windows
+                else if (_tEdge > 0 && _tStart.X - e.X > 60) Combo((0x5B, true), (0x41, false)); // from the right edge: quick settings
+                break;
+        }
+    }
+
+    private void TouchCancel()
+    {
+        if (_tc == Tc.Drag) At("up", "l", _tLast);
+        _tc = Tc.None;
+        _view.Touch = null;
+        _view.Invalidate();
     }
 
     private void PlaceFloat()
@@ -476,6 +639,7 @@ public sealed class RemoteForm : Form
                 var i = await _c.RcInfo(_cts.Token);
                 var input = !i.TryGetProperty("input", out var ip) || ip.ValueKind != JsonValueKind.False;
                 var displays = i.TryGetProperty("displays", out var dp) && dp.TryGetInt32(out var dv) ? Math.Max(1, dv) : 1;
+                var remoteW = i.TryGetProperty("w", out var rw) && rw.TryGetInt32(out var rwv) ? rwv : 0;
                 var plat = i.TryGetProperty("platform", out var pf) ? pf.GetString() ?? "" : "";
                 var display = i.TryGetProperty("display", out var cp) && cp.TryGetInt32(out var cv) ? cv : 0;
                 var names = new List<string>();
@@ -490,6 +654,9 @@ public sealed class RemoteForm : Form
                         _screenBtn.Visible = displays > 1;
                         var isPc = plat == "windows";
                         _float.Visible = isPc;
+                        _remoteWin = isPc;
+                        _remoteW = remoteW;
+                        _kbBtn!.Visible = isPc && !_pc;
                         if (isPc && !_modeSet) { _modeSet = true; SetMode(true); PlaceFloat(); }
                         _screenBtn.Text = $"Screen {display + 1}/{displays}";
                         if (!input) Note("View only: touch control is OFF on " + _name + ". Turn it on there (Shadow Explorer > Home > Remote control).");

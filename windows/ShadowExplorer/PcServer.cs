@@ -479,6 +479,11 @@ public sealed class PcServer
                     catch (InvalidOperationException) { throw new SrvEx("Unknown action", 400); }
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
+                case "/api/rc-wheel":
+                    RcAllowed();
+                    PcRc.Wheel(req.Q.TryGetValue("v", out var wvs) && int.TryParse(wvs, out var wvv) ? wvv : 0, req.Q.TryGetValue("h", out var whs) && int.TryParse(whs, out var whv) ? whv : 0);
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-vkey":
                     RcAllowed();
                     try { PcRc.VKey((uint)RcNum(req, "vk"), req.Q.TryGetValue("sc", out var scs) && uint.TryParse(scs, out var scv) ? scv : 0, req.Q.GetValueOrDefault("ext") == "1", req.Q.GetValueOrDefault("a") == "up"); }

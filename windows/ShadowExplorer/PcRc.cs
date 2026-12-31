@@ -207,6 +207,13 @@ internal static class PcRc
         keybd_event((byte)vk, (byte)sc, (up ? KEYUP : 0u) | (ext ? 1u : 0u), UIntPtr.Zero);
     }
 
+    /// <summary>Smooth scrolling in wheel units (120 = one notch): v &gt; 0 = up, h &gt; 0 = right.</summary>
+    public static void Wheel(int v, int h)
+    {
+        if (v != 0) mouse_event(WHEEL, 0, 0, Math.Clamp(v, -1200, 1200), UIntPtr.Zero);
+        if (h != 0) mouse_event(0x1000, 0, 0, Math.Clamp(h, -1200, 1200), UIntPtr.Zero);
+    }
+
     public static void Click(string btn)
     {
         if (btn == "r") { mouse_event(RIGHTDOWN, 0, 0, 0, UIntPtr.Zero); mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero); }
