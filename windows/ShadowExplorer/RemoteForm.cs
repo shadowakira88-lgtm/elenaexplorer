@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace ShadowExplorer;
@@ -49,6 +50,90 @@ public sealed class RemoteForm : Form
         }
     }
 
+    /// <summary>A small pill that floats over the screen and switches between touch and mouse mode. It can be dragged.</summary>
+    private sealed class FloatBtn : Control
+    {
+        public string Label = "Touch mode";
+        public bool On;
+        public event Action? Toggled;
+        private Point _grab;
+        private bool _drag;
+
+        public FloatBtn()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Size = new Size(140, 36);
+            Cursor = Cursors.Hand;
+            Font = Theme.Small;
+            Visible = false;
+            Resize += (_, _) => Round();
+            Round();
+        }
+
+        private void Round()
+        {
+            using var gp = new GraphicsPath();
+            var r = Height;
+            gp.AddArc(0, 0, r, r, 90, 180);
+            gp.AddArc(Width - r - 1, 0, r, r, 270, 180);
+            gp.CloseFigure();
+            Region = new Region(gp);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.FromArgb(0x26, 0x27, 0x28));
+            using var dot = new SolidBrush(On ? Theme.Accent : Theme.Muted);
+            g.FillEllipse(dot, 14, Height / 2 - 4, 8, 8);
+            TextRenderer.DrawText(g, Label, Font, new Rectangle(28, 0, Width - 34, Height), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) { _grab = e.Location; _drag = false; base.OnMouseDown(e); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Parent != null)
+            {
+                if (Math.Abs(e.X - _grab.X) + Math.Abs(e.Y - _grab.Y) > 6) _drag = true;
+                if (_drag)
+                {
+                    Left = Math.Clamp(Left + e.X - _grab.X, 0, Math.Max(0, Parent.Width - Width));
+                    Top = Math.Clamp(Top + e.Y - _grab.Y, 0, Math.Max(0, Parent.Height - Height));
+                }
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (!_drag && e.Button == MouseButtons.Left) Toggled?.Invoke();
+            base.OnMouseUp(e);
+        }
+    }
+
+    // PC to PC: a low level keyboard hook sends every key (Win, Alt+Tab and so on too) to the other PC while this window is in front.
+    private delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] private struct KbdHook { public uint vk; public uint sc; public uint flags; public uint time; public IntPtr extra; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr mod, uint thread);
+    [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll")] private static extern IntPtr GetModuleHandle(string? name);
+
+    private readonly FloatBtn _float = new();
+    private readonly HookProc _hookProc;
+    private IntPtr _hook;
+    private bool _pc;
+    private bool _modeSet;
+    private bool _floatPlaced;
+    private readonly HashSet<uint> _keysDown = new();
+    private readonly object _qLock = new();
+    private readonly LinkedList<(string ep, (string, string)[] q, bool move)> _q = new();
+    private readonly SemaphoreSlim _qSig = new(0);
+    private Button? _backBtn, _homeBtn, _appsBtn, _pasteBtn;
+
     private readonly PhoneClient _c;
     private readonly string _name;
     private readonly ScreenView _view = new();
@@ -88,10 +173,15 @@ public sealed class RemoteForm : Form
             b.TabStop = false;
             return b;
         }
-        bar.Controls.Add(B("Back", () => Send("rc-key", ("k", "back"))));
-        bar.Controls.Add(B("Home", () => Send("rc-key", ("k", "home"))));
-        bar.Controls.Add(B("Apps", () => Send("rc-key", ("k", "recents"))));
-        bar.Controls.Add(B("Paste text", PasteText));
+        _hookProc = KeyHook;
+        _backBtn = B("Back", () => Send("rc-key", ("k", "back")));
+        _homeBtn = B("Home", () => Send("rc-key", ("k", "home")));
+        _appsBtn = B("Apps", () => Send("rc-key", ("k", "recents")));
+        _pasteBtn = B("Paste text", PasteText);
+        bar.Controls.Add(_backBtn);
+        bar.Controls.Add(_homeBtn);
+        bar.Controls.Add(_appsBtn);
+        bar.Controls.Add(_pasteBtn);
         _screenBtn = B("Screen 1", PickDisplay);
         _screenBtn.Visible = false;
         bar.Controls.Add(_screenBtn);
@@ -110,19 +200,45 @@ public sealed class RemoteForm : Form
         _banner.AutoSize = false;
 
         _view.Dock = DockStyle.Fill;
-        _view.MouseDown += (_, e) => { _view.Focus(); _downAt = DateTime.UtcNow; _downPos = e.Location; _moved = false; };
+        _view.MouseDown += (_, e) =>
+        {
+            _view.Focus();
+            if (_pc) { MouseSend("down", e); return; }
+            _downAt = DateTime.UtcNow; _downPos = e.Location; _moved = false;
+        };
         _view.MouseMove += (_, e) =>
         {
+            if (_pc) { var (x, y) = _view.Norm(e.Location); Enqueue("rc-mouse", true, ("x", F(x)), ("y", F(y)), ("a", "move")); return; }
             if (e.Button != MouseButtons.None && (Math.Abs(e.X - _downPos.X) > 8 || Math.Abs(e.Y - _downPos.Y) > 8)) _moved = true;
         };
-        _view.MouseUp += (_, e) => OnMouseUp(e);
-        _view.MouseWheel += (_, e) => Send("rc-scroll", ("dx", "0"), ("dy", (-Math.Sign(e.Delta) * 3).ToString()));
+        _view.MouseUp += (_, e) => { if (_pc) MouseSend("up", e); else OnMouseUp(e); };
+        _view.MouseWheel += (_, e) =>
+        {
+            if (_pc) Enqueue("rc-scroll", false, ("dx", "0"), ("dy", Math.Clamp(-e.Delta / 120, -10, 10).ToString()));
+            else Send("rc-scroll", ("dx", "0"), ("dy", (-Math.Sign(e.Delta) * 3).ToString()));
+        };
         _view.KeyPress += (_, e) =>
         {
+            if (_pc) { e.Handled = true; return; }
             if (e.KeyChar >= ' ' && e.KeyChar != 127) { _typed += e.KeyChar; _typeTimer.Stop(); _typeTimer.Start(); e.Handled = true; }
+        };
+        _view.KeyUp += (_, e) =>
+        {
+            if (!_pc) return;
+            if (_hook == IntPtr.Zero) ForwardKey((uint)e.KeyValue, 0, IsExtended(e.KeyCode), true);
+            e.Handled = true;
+            e.SuppressKeyPress = true;
         };
         _view.KeyDown += (_, e) =>
         {
+            if (_pc)
+            {
+                // the hook normally sends the keys; this is the fallback when the hook could not start
+                if (_hook == IntPtr.Zero) ForwardKey((uint)e.KeyValue, 0, IsExtended(e.KeyCode), false);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
             if (e.Control && e.KeyCode == Keys.V) { PasteText(); e.Handled = true; e.SuppressKeyPress = true; return; }
             switch (e.KeyCode)
             {
@@ -146,6 +262,15 @@ public sealed class RemoteForm : Form
         _msg.BackColor = Color.Transparent;
         _msg.Dock = DockStyle.Fill;
         _view.Controls.Add(_msg);
+        _float.Toggled += () => { SetMode(!_pc); _view.Focus(); };
+        _view.Controls.Add(_float);
+        _view.Resize += (_, _) =>
+        {
+            if (!_float.Visible) return;
+            if (!_floatPlaced) { _floatPlaced = true; _float.Location = new Point(Math.Max(8, _view.Width - _float.Width - 16), 16); }
+            _float.Left = Math.Clamp(_float.Left, 0, Math.Max(0, _view.Width - _float.Width));
+            _float.Top = Math.Clamp(_float.Top, 0, Math.Max(0, _view.Height - _float.Height));
+        };
 
         Controls.Add(_view);
         Controls.Add(_banner);
@@ -154,8 +279,110 @@ public sealed class RemoteForm : Form
         _view.BackColor = Color.Black;
         _msg.ForeColor = Theme.Text;
 
-        Load += (_, _) => { _ = FrameLoop(); _ = InfoLoop(); _view.Focus(); };
-        FormClosed += (_, _) => { _cts.Cancel(); _typeTimer.Stop(); };
+        Load += (_, _) => { _ = FrameLoop(); _ = InfoLoop(); _ = PumpLoop(); _view.Focus(); };
+        Deactivate += (_, _) => ReleaseKeys();
+        FormClosed += (_, _) => { ReleaseKeys(); RemoveHook(); _cts.Cancel(); _typeTimer.Stop(); };
+    }
+
+    // ---- PC to PC: this PC's mouse and keyboard act as the other PC's
+
+    private void SetMode(bool pc)
+    {
+        if (_pc == pc) return;
+        ReleaseKeys();
+        _pc = pc;
+        _float.Label = pc ? "Mouse mode" : "Touch mode";
+        _float.On = pc;
+        _float.Invalidate();
+        _backBtn!.Visible = _homeBtn!.Visible = _appsBtn!.Visible = !pc;
+        _pasteBtn!.Text = pc ? "Send clipboard" : "Paste text";
+        if (pc) InstallHook(); else RemoveHook();
+    }
+
+    private void InstallHook()
+    {
+        if (_hook != IntPtr.Zero) return;
+        _hook = SetWindowsHookEx(13, _hookProc, GetModuleHandle(null), 0);
+        if (_hook == IntPtr.Zero) Note("Some keys (Windows key, Alt+Tab) cannot be sent from here.");
+    }
+
+    private void RemoveHook()
+    {
+        if (_hook == IntPtr.Zero) return;
+        UnhookWindowsHookEx(_hook);
+        _hook = IntPtr.Zero;
+    }
+
+    private IntPtr KeyHook(int code, IntPtr w, IntPtr l)
+    {
+        if (code >= 0 && _pc && GetForegroundWindow() == Handle)
+        {
+            var k = Marshal.PtrToStructure<KbdHook>(l);
+            if ((k.flags & 0x10) == 0) // not a key made by a program
+            {
+                var m = (int)w;
+                ForwardKey(k.vk, k.sc, (k.flags & 1) != 0, m == 0x101 || m == 0x105);
+                return (IntPtr)1;
+            }
+        }
+        return CallNextHookEx(_hook, code, w, l);
+    }
+
+    private static bool IsExtended(Keys k) => k is Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.Insert or Keys.Delete or Keys.Home or Keys.End
+        or Keys.PageUp or Keys.PageDown or Keys.RControlKey or Keys.RMenu or Keys.Divide or Keys.NumLock or Keys.LWin or Keys.RWin;
+
+    private void ForwardKey(uint vk, uint sc, bool ext, bool up)
+    {
+        lock (_keysDown) { if (up) _keysDown.Remove(vk | (ext ? 0x1000u : 0)); else _keysDown.Add(vk | (ext ? 0x1000u : 0)); }
+        Enqueue("rc-vkey", false, ("vk", vk.ToString()), ("sc", sc.ToString()), ("ext", ext ? "1" : "0"), ("a", up ? "up" : "down"));
+    }
+
+    /// <summary>Lets go of every key still held, so nothing stays stuck on the other PC.</summary>
+    private void ReleaseKeys()
+    {
+        uint[] held;
+        lock (_keysDown) { held = _keysDown.ToArray(); _keysDown.Clear(); }
+        foreach (var h in held)
+            Enqueue("rc-vkey", false, ("vk", (h & 0xFF).ToString()), ("sc", "0"), ("ext", (h & 0x1000) != 0 ? "1" : "0"), ("a", "up"));
+    }
+
+    private void MouseSend(string act, MouseEventArgs e)
+    {
+        var b = e.Button == MouseButtons.Right ? "r" : e.Button == MouseButtons.Middle ? "m" : e.Button == MouseButtons.Left ? "l" : "";
+        if (b.Length == 0) return;
+        var (x, y) = _view.Norm(e.Location);
+        Enqueue("rc-mouse", false, ("x", F(x)), ("y", F(y)), ("a", act), ("b", b));
+    }
+
+    /// <summary>Input goes out in the order it happened. Pointer moves that are still waiting are merged into the newest one.</summary>
+    private void Enqueue(string ep, bool move, params (string, string)[] q)
+    {
+        lock (_qLock)
+        {
+            if (move && _q.Last is { Value.move: true } last) { last.Value = (ep, q, true); return; }
+            _q.AddLast((ep, q, move));
+        }
+        _qSig.Release();
+    }
+
+    private async Task PumpLoop()
+    {
+        while (!_cts.IsCancellationRequested)
+        {
+            try { await _qSig.WaitAsync(_cts.Token); }
+            catch (Exception) { return; }
+            (string ep, (string, string)[] q, bool move) it;
+            lock (_qLock) { it = _q.First!.Value; _q.RemoveFirst(); }
+            try { await _c.RcPost(it.ep, _cts.Token, it.q); }
+            catch (Exception e) when (!_cts.IsCancellationRequested) { Note(e is PhoneException pe && pe.Status == 409 ? "Control is OFF on " + _name + "." : e.Message); }
+        }
+    }
+
+    private void PlaceFloat()
+    {
+        if (_floatPlaced) return;
+        _floatPlaced = true;
+        _float.Location = new Point(Math.Max(8, _view.Width - _float.Width - 16), 16);
     }
 
     private string QualityName() => _quality switch { 0 => "Fast", 1 => "Normal", _ => "Sharp" };
@@ -249,6 +476,7 @@ public sealed class RemoteForm : Form
                 var i = await _c.RcInfo(_cts.Token);
                 var input = !i.TryGetProperty("input", out var ip) || ip.ValueKind != JsonValueKind.False;
                 var displays = i.TryGetProperty("displays", out var dp) && dp.TryGetInt32(out var dv) ? Math.Max(1, dv) : 1;
+                var plat = i.TryGetProperty("platform", out var pf) ? pf.GetString() ?? "" : "";
                 var display = i.TryGetProperty("display", out var cp) && cp.TryGetInt32(out var cv) ? cv : 0;
                 var names = new List<string>();
                 if (i.TryGetProperty("names", out var np) && np.ValueKind == JsonValueKind.Array)
@@ -260,6 +488,9 @@ public sealed class RemoteForm : Form
                         _display = display;
                         _names = names;
                         _screenBtn.Visible = displays > 1;
+                        var isPc = plat == "windows";
+                        _float.Visible = isPc;
+                        if (isPc && !_modeSet) { _modeSet = true; SetMode(true); PlaceFloat(); }
                         _screenBtn.Text = $"Screen {display + 1}/{displays}";
                         if (!input) Note("View only: touch control is OFF on " + _name + ". Turn it on there (Shadow Explorer > Home > Remote control).");
                         else if (_banner.Height > 0 && _banner.Text.StartsWith("View only")) Note("");

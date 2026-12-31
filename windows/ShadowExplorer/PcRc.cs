@@ -185,6 +185,28 @@ internal static class PcRc
         if (dx != 0) mouse_event(0x1000, 0, 0, dx * 360, UIntPtr.Zero);
     }
 
+    [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint type);
+
+    /// <summary>PC to PC: puts the pointer at a spot and presses or releases a button there (a = move, down, up; b = l, r, m).</summary>
+    public static void MouseAt(double nx, double ny, string a, string b)
+    {
+        var p = ToScreen(nx, ny);
+        SetCursorPos(p.X, p.Y);
+        uint f = 0;
+        if (a == "down") f = b == "r" ? RIGHTDOWN : b == "m" ? 0x20u : LEFTDOWN;
+        else if (a == "up") f = b == "r" ? RIGHTUP : b == "m" ? 0x40u : LEFTUP;
+        else if (a != "move") throw new InvalidOperationException("Unknown action");
+        if (f != 0) mouse_event(f, 0, 0, 0, UIntPtr.Zero);
+    }
+
+    /// <summary>PC to PC: one real key press or release, the way a keyboard on this PC would make it.</summary>
+    public static void VKey(uint vk, uint sc, bool ext, bool up)
+    {
+        if (vk == 0 || vk > 254) throw new InvalidOperationException("Unknown key");
+        if (sc == 0) sc = MapVirtualKey(vk, 0);
+        keybd_event((byte)vk, (byte)sc, (up ? KEYUP : 0u) | (ext ? 1u : 0u), UIntPtr.Zero);
+    }
+
     public static void Click(string btn)
     {
         if (btn == "r") { mouse_event(RIGHTDOWN, 0, 0, 0, UIntPtr.Zero); mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero); }

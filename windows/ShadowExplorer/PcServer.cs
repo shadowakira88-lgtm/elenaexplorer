@@ -473,6 +473,18 @@ public sealed class PcServer
                     try { PcRc.Click(Need(req, "b")); } catch (InvalidOperationException) { throw new SrvEx("Unknown button", 400); }
                     await SendJson(o, 200, new JsonObject { ["ok"] = true });
                     break;
+                case "/api/rc-mouse":
+                    RcAllowed();
+                    try { PcRc.MouseAt(RcNum(req, "x"), RcNum(req, "y"), req.Q.GetValueOrDefault("a") ?? "move", req.Q.GetValueOrDefault("b") ?? "l"); }
+                    catch (InvalidOperationException) { throw new SrvEx("Unknown action", 400); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
+                case "/api/rc-vkey":
+                    RcAllowed();
+                    try { PcRc.VKey((uint)RcNum(req, "vk"), req.Q.TryGetValue("sc", out var scs) && uint.TryParse(scs, out var scv) ? scv : 0, req.Q.GetValueOrDefault("ext") == "1", req.Q.GetValueOrDefault("a") == "up"); }
+                    catch (InvalidOperationException) { throw new SrvEx("Unknown key", 400); }
+                    await SendJson(o, 200, new JsonObject { ["ok"] = true });
+                    break;
                 case "/api/rc-dpad":
                     RcAllowed();
                     try { PcRc.Dpad(Need(req, "k")); } catch (InvalidOperationException) { throw new SrvEx("Unknown key", 400); }
