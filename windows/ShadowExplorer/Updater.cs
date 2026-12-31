@@ -12,6 +12,9 @@ public static class Updater
 
     public sealed record Found(int Build, string Url);
 
+    /// <summary>The exe made for this PC: a 32-bit Windows needs the 32-bit program.</summary>
+    public static string AssetName => Environment.Is64BitProcess ? "ShadowExplorer.exe" : "ShadowExplorer32.exe";
+
     public static int CurrentBuild => Assembly.GetExecutingAssembly().GetName().Version?.Build ?? 0;
 
     private static HttpClient Http()
@@ -35,7 +38,7 @@ public static class Updater
             if (r.TryGetProperty("draft", out var dr) && dr.GetBoolean()) continue;
             foreach (var a in r.GetProperty("assets").EnumerateArray())
             {
-                if (a.GetProperty("name").GetString() != "ShadowExplorer.exe") continue;
+                if (a.GetProperty("name").GetString() != AssetName) continue;
                 var url = a.GetProperty("browser_download_url").GetString() ?? "";
                 if (url.Length > 0 && (best == null || n > best.Build)) best = new Found(n, url);
             }

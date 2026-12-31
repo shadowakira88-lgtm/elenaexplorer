@@ -754,7 +754,9 @@ public sealed class PcServer
         if (done != question) throw new SrvEx("Nobody answered on the PC (the file is saved in Downloads\\ElenaApps)", 408);
         if (!await question) throw new SrvEx("Declined on the PC (the file is saved in Downloads\\ElenaApps)", 403);
 
-        var self = app == "com.elena.explorer" && name.Equals("ShadowExplorer.exe", StringComparison.OrdinalIgnoreCase);
+        var self = app == "com.elena.explorer" && (name.Equals("ShadowExplorer.exe", StringComparison.OrdinalIgnoreCase) || name.Equals("ShadowExplorer32.exe", StringComparison.OrdinalIgnoreCase));
+        if (self && !name.Equals(Updater.AssetName, StringComparison.OrdinalIgnoreCase))
+            throw new SrvEx("This PC is " + (Environment.Is64BitProcess ? "64" : "32") + "-bit and needs " + Updater.AssetName + " (the file is saved in Downloads\\ElenaApps)", 400);
         if (self)
         {
             Updater.ApplyFile(path);
