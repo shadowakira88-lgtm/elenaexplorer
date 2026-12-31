@@ -62,6 +62,7 @@ public sealed class MainForm : Form
             WrapContents = true,
         };
         bar.Controls.Add(MakeButton("Explore", (_, _) => Explore(), true));
+        bar.Controls.Add(MakeButton("Remote control", (_, _) => OpenRemote(), false));
         bar.Controls.Add(MakeButton("Add device", (_, _) => AddPhone(), false));
         bar.Controls.Add(MakeButton("Pair with...", async (_, _) => await PairWith(), false));
         bar.Controls.Add(MakeButton("Remove", (_, _) => RemovePhone(), false));
@@ -403,6 +404,18 @@ public sealed class MainForm : Form
         {
             _refreshing = false;
         }
+    }
+
+    private void OpenRemote()
+    {
+        var p = Selected();
+        if (p == null)
+        {
+            MessageBox.Show("Select a device first.", "Shadow Explorer");
+            return;
+        }
+        var f = new RemoteForm(_dav.ClientFor(p), p.Name);
+        f.Show(this);
     }
 
     private void Explore()

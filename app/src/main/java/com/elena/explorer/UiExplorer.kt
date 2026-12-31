@@ -201,6 +201,24 @@ class PaneState(initial: FileSource) {
                 throw e
             } catch (e: Exception) {
                 if (my == gen) error = e.message ?: e.toString()
+                // a folder that cannot be opened: the storage may have been unplugged, so read the storage list again
+                val failed = p
+                if (failed != null && my == gen) {
+                    try {
+                        val fresh = withContext(Dispatchers.IO) { s.roots() }.filterNot { Prefs.isViewHidden(s.id, it.path) }
+                        if (my == gen) {
+                            roots = fresh
+                            if (fresh.none { failed == it.path || failed.startsWith(it.path.trimEnd('/') + "/") }) {
+                                path = null
+                                entries = emptyList()
+                                cursor = 0
+                                error = null
+                                toast("That storage is no longer connected. The list was refreshed")
+                            }
+                        }
+                    } catch (x: Exception) {
+                    }
+                }
             } finally {
                 if (my == gen) loading = false
             }

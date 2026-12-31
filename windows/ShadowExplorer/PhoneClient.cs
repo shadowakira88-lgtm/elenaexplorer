@@ -279,6 +279,27 @@ public sealed class PhoneClient
         using var r = await Send(HttpMethod.Post, ep, q, new ByteArrayContent(Array.Empty<byte>()), HttpCompletionOption.ResponseContentRead, null, ct);
     }
 
+    // ---- remote control of this device ----
+
+    public async Task<JsonElement> RcInfo(CancellationToken ct = default)
+    {
+        using var r = await Send(HttpMethod.Get, "rc-info", Array.Empty<(string, string)>(), null, HttpCompletionOption.ResponseContentRead, null, ct);
+        using var d = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
+        return d.RootElement.Clone();
+    }
+
+    public Task RcPost(string ep, CancellationToken ct, params (string, string)[] q) => Post(ep, q, ct);
+
+    /// <summary>The newest picture of the other screen; jpg is null when nothing changed since [since].</summary>
+    public async Task<(long seq, byte[]? jpg)> RcFrame(int w, int q, long since, CancellationToken ct)
+    {
+        using var r = await Send(HttpMethod.Get, "rc-frame", new[] { ("w", w.ToString()), ("q", q.ToString()), ("since", since.ToString()) }, null,
+            HttpCompletionOption.ResponseContentRead, null, ct);
+        long seq = r.Headers.TryGetValues("X-Seq", out var v) && long.TryParse(v.FirstOrDefault(), out var sv) ? sv : 0;
+        if ((int)r.StatusCode == 204) return (seq, null);
+        return (seq, await r.Content.ReadAsByteArrayAsync(ct));
+    }
+
     public Task Mkdir(string path, CancellationToken ct = default) => Post("mkdir", new[] { ("path", path) }, ct);
     public Task Delete(string path, CancellationToken ct = default) => Post("delete", new[] { ("path", path), ("recursive", "1") }, ct);
     public Task Rename(string from, string to, CancellationToken ct = default) => Post("rename", new[] { ("path", from), ("to", to) }, ct);
