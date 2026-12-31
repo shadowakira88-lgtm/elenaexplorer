@@ -214,6 +214,15 @@ fun HomeScreen(go: (Screen) -> Unit) {
                         PhIcon(deviceIconRes(p.name), tint = if (addr != null) MaterialTheme.colorScheme.onSurface else PhBlue.copy(alpha = 0.6f))
                         Spacer(Modifier.width(10.dp))
                         Text(p.name, fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp), maxLines = 1)
+                        val bat = if (addr != null) Net.battery[p.id] else null
+                        if (bat != null) {
+                            Text(
+                                "${bat.first}%" + if (bat.second) " +" else "",
+                                fontSize = 13.sp,
+                                color = if (bat.second) PhGreen else if (bat.first <= 20) Color(0xFFFF8A80) else Color(0xFF9A9A95),
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
                         if (isOpen) {
                             val del = RoundedCornerShape(10.dp)
                             Box(

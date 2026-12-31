@@ -495,7 +495,18 @@ class FileServer(private val port: Int) {
             if (Prefs.isShareHidden(r.path)) continue
             roots.put(JSONObject().put("p", r.path).put("l", r.label).put("t", r.total).put("f", r.free))
         }
-        return JSONObject()
+        val o = JSONObject()
+        try {
+            // a phone or tablet tells its battery (a TV box has none)
+            val b = App.instance.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            if (b != null && b.getBooleanExtra(android.os.BatteryManager.EXTRA_PRESENT, true)) {
+                val lv = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                val sc = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                if (lv >= 0 && sc > 0) o.put("bat", lv * 100 / sc).put("chg", b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0)
+            }
+        } catch (_: Exception) {
+        }
+        return o
             .put("id", Prefs.deviceId)
             .put("name", Prefs.deviceName)
             .put("ver", 4)

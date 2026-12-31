@@ -832,7 +832,9 @@ public sealed class PcServer
             }
             catch { }
         }
-        return new JsonObject
+        var power = SystemInformation.PowerStatus;
+        var hasBattery = (power.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && power.BatteryLifePercent is >= 0f and <= 1f;
+        var info = new JsonObject
         {
             ["id"] = _id.Id,
             ["name"] = _id.Name,
@@ -844,6 +846,12 @@ public sealed class PcServer
             ["roots"] = roots,
             ["addrs"] = new JsonArray(PcIdentity.LanAddresses().Select(a => (JsonNode?)JsonValue.Create($"{a}:{_id.Port}")).ToArray()),
         };
+        if (hasBattery)
+        {
+            info["bat"] = (int)Math.Round(power.BatteryLifePercent * 100);
+            info["chg"] = power.PowerLineStatus == PowerLineStatus.Online;
+        }
+        return info;
     }
 
     private static byte[]? Thumb(string path)

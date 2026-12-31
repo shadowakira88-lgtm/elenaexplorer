@@ -41,6 +41,9 @@ object Net {
 
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
     private val lastGood = ConcurrentHashMap<String, String>()
+
+    /** Battery of each paired device that has one: percent and whether it is charging (from its last answer). */
+    val battery = ConcurrentHashMap<String, Pair<Int, Boolean>>()
     private val pool = Executors.newCachedThreadPool { r ->
         Thread(r, "elx-net").apply { isDaemon = true }
     }
@@ -197,6 +200,7 @@ object Net {
             throw SourceException("Cannot reach ${p.name} (${cause?.message ?: "no answer"})", 0)
         }
         lastGood[p.id] = res.first
+        if (res.second.has("bat")) battery[p.id] = Pair(res.second.optInt("bat"), res.second.optBoolean("chg")) else battery.remove(p.id)
         mergeAddrs(p, res.first, res.second)
         return res.first
     }
