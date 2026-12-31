@@ -25,8 +25,8 @@ public sealed class RemoteForm : Form
             if (Image == null || Width < 2 || Height < 2) return new RectangleF(0, 0, Math.Max(1, Width), Math.Max(1, Height));
             if (Fill) return new RectangleF(0, 0, Width, Height);
             var r = Image.Width / (float)Image.Height;
-            var w = Width;
-            var h = Width / r;
+            float w = Width;
+            float h = Width / r;
             if (h > Height) { h = Height; w = Height * r; }
             return new RectangleF((Width - w) / 2, (Height - h) / 2, w, h);
         }
